@@ -103,12 +103,24 @@ struct AppSettingsItem: Identifiable, Hashable {
     /// Whether the location comes from the catalog rather than from searching
     /// for folders named like a plugin or its maker.
     var fromCatalog = false
+    /// False for catalog locations that are listed but never suggested, such
+    /// as the whole plug-in folders (gigabytes, and a deliberate choice).
+    var suggested = true
 
     var id: String { "\(owner)|\(relativePath)" }
     var isCustom: Bool { source == .custom }
 
     func localURL(home: URL) -> URL {
-        home.appendingPathComponent(relativePath)
+        settingsLocalURL(relativePath, home: home)
+    }
+
+    /// Whether this stays a real folder copied both ways (see `FolderMirror`)
+    /// instead of being moved and linked: plug-in installers write into it.
+    /// That's the plug-in and preset folders, anything in /Library, known
+    /// audio vendors' folders, and every plugin's Application Support folder.
+    func keepsRealFolder(home: URL) -> Bool {
+        requiresRealFolder(localURL(home: home), home: home)
+            || (source == .plugin && relativePath.hasPrefix("Library/Application Support/"))
     }
 
     /// A user-chosen path, named after its last component.
@@ -123,13 +135,25 @@ struct AppSettingsItem: Identifiable, Hashable {
 /// Owner used for items added by hand that don't belong to a plugin.
 let otherSettingsOwner = "Other"
 
+/// Settings paths are relative to the home folder, except system locations,
+/// which are absolute ("/Library/Audio/Plug-Ins").
+func settingsLocalURL(_ path: String, home: URL) -> URL {
+    path.hasPrefix("/") ? URL(fileURLWithPath: path) : home.appendingPathComponent(path)
+}
+
+/// How a settings path reads in the list: "~/…" in the home folder, else absolute.
+func settingsDisplayPath(_ path: String) -> String {
+    path.hasPrefix("/") ? path : "~/" + path
+}
+
 // MARK: - Catalog
 
 /// Global, non-user data: where each audio app and plugin vendor keeps its
 /// settings. (Each user's own choices are `SettingsSyncPrefs`.) Served by the
 /// web app at GET /api/v1/settings_catalog, with a bundled fallback in
 /// `SettingsCatalog.json` (checked into the repo — edit that file to add
-/// an app or plugin). All paths are relative to the home folder.
+/// an app or plugin). Paths are relative to the home folder, except system
+/// ones, which start with "/" ("/Library/Audio/Plug-Ins").
 struct SettingsCatalog: Codable, Equatable {
     struct App: Codable, Equatable {
         let name: String
@@ -143,6 +167,8 @@ struct SettingsCatalog: Codable, Equatable {
         /// name without ".app" ("Ableton Live" matches "Ableton Live 12
         /// Suite"). Any match means the app is installed.
         var appBundles: [String]?
+        /// False to list the paths without ever suggesting them.
+        var suggest: Bool?
 
         func isInstalled(bundleNames: Set<String>) -> Bool? {
             guard let prefixes = appBundles, !prefixes.isEmpty else { return nil }
@@ -220,7 +246,8 @@ struct SettingsCatalog: Codable, Equatable {
         apps.flatMap { app in
             (app.paths ?? []).map {
                 AppSettingsItem(owner: app.name, detail: app.detail, relativePath: $0,
-                                appInstalled: installedBundles.flatMap { app.isInstalled(bundleNames: $0) }, fromCatalog: true)
+                                appInstalled: installedBundles.flatMap { app.isInstalled(bundleNames: $0) }, fromCatalog: true,
+                                suggested: app.suggest ?? true)
             }
         }
     }
@@ -338,15 +365,20 @@ func installedAppURLsByOwner(for items: [AppSettingsItem], catalog: SettingsCata
 func discoverAppSettingsItems(home: URL, manifest: [String: String],
                               plugins: [(name: String, manufacturer: String)],
                               catalog: SettingsCatalog = .bundled,
-                              installedBundles: Set<String>? = nil) -> [AppSettingsItem] {
+                              installedBundles: Set<String>? = nil,
+                              mirror: FolderMirror = .shared) -> [AppSettingsItem] {
     let fm = FileManager.default
     let syncedPaths = Set(manifest.values)
 
     func isLink(_ relativePath: String) -> Bool {
-        (try? fm.destinationOfSymbolicLink(atPath: home.appendingPathComponent(relativePath).path)) != nil
+        (try? fm.destinationOfSymbolicLink(atPath: settingsLocalURL(relativePath, home: home).path)) != nil
+    }
+    /// Linked, or kept as a real folder and mirrored.
+    func isSynced(_ relativePath: String) -> Bool {
+        isLink(relativePath) || mirror.isMirrored(settingsLocalURL(relativePath, home: home))
     }
     func present(_ relativePath: String) -> Bool {
-        isLink(relativePath) || fm.fileExists(atPath: home.appendingPathComponent(relativePath).path)
+        isLink(relativePath) || fm.fileExists(atPath: settingsLocalURL(relativePath, home: home).path)
             || syncedPaths.contains(relativePath)
     }
     /// Child folders of a home-relative folder, here or recorded in the manifest.
@@ -421,7 +453,7 @@ func discoverAppSettingsItems(home: URL, manifest: [String: String],
                                           relativePath: path, source: .plugin))
         }
     }
-    return collapseNestedSettingsItems(result, isLinked: isLink)
+    return collapseNestedSettingsItems(result, isLinked: isSynced)
 }
 
 /// Whether `path` is strictly inside `ancestor` (both home-relative).
@@ -434,8 +466,8 @@ func settingsPath(_ path: String, isInside ancestor: String) -> Bool {
 /// folder becomes that folder (under the plugin's own name, so the list and
 /// suggestions show every plugin it covers); anything else inside another
 /// item's folder is dropped, since that folder already covers it. Items that
-/// are already links (`isLinked`) are kept as they are, so they can still be
-/// unsynced.
+/// are already synced (`isLinked`: linked or mirrored) are kept as they are,
+/// so they can still be unsynced.
 func collapseNestedSettingsItems(_ items: [AppSettingsItem],
                                  isLinked: (String) -> Bool) -> [AppSettingsItem] {
     let paths = Set(items.map(\.relativePath))
@@ -473,18 +505,6 @@ func appSettingsDiskSize(_ url: URL) -> Int64 {
     return total
 }
 
-/// Any symlink at or below `url` (not following links). Syncing a folder that
-/// already contains a link — e.g. a preset folder synced by Preset Sync —
-/// would nest one sync inside another.
-func containsSymlink(_ url: URL) -> Bool {
-    guard let enumerator = FileManager.default.enumerator(
-        at: url, includingPropertiesForKeys: [.isSymbolicLinkKey]) else { return false }
-    while let file = enumerator.nextObject() as? URL {
-        if (try? file.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { return true }
-    }
-    return false
-}
-
 /// `url`'s path relative to `home`, or nil if it isn't strictly inside it.
 func homeRelativePath(of url: URL, home: URL) -> String? {
     let homePath = home.standardizedFileURL.path
@@ -509,6 +529,7 @@ enum AppSettingsSyncError: LocalizedError, Equatable {
     case alreadyLinkedElsewhere(String)
     case insideListedFolder(String)
     case notLinked
+    case installerFolder
 
     var errorDescription: String? {
         switch self {
@@ -536,6 +557,8 @@ enum AppSettingsSyncError: LocalizedError, Equatable {
             return "It's inside \(owner)'s folder, which already covers it — sync that instead."
         case .notLinked:
             return "This isn't currently synced."
+        case .installerFolder:
+            return "Plug-in installers write here and fail through a link, so it's kept as a real folder and copied instead."
         }
     }
 }
@@ -554,10 +577,8 @@ func validateAppSettingsPath(_ local: URL, syncRoot: URL,
     guard isSafeSyncDirectory(local), let relative = homeRelativePath(of: local, home: home) else {
         throw AppSettingsSyncError.unsafePath
     }
-    if tooBroadRelativePaths.contains(relative) { throw AppSettingsSyncError.tooBroad }
-    if relative.hasPrefix("Library/Mobile Documents") || relative.hasPrefix("Library/CloudStorage") {
-        throw AppSettingsSyncError.insideCloudFolder
-    }
+    try validateSettingsLocation(local, relative: relative, syncRoot: syncRoot)
+    if requiresRealFolder(local, home: home) { throw AppSettingsSyncError.installerFolder }
     // cfprefsd rewrites preference plists atomically, replacing a symlink with
     // a plain file, and sandboxed apps can't follow links out of their
     // container — either way the link would silently stop syncing.
@@ -565,6 +586,30 @@ func validateAppSettingsPath(_ local: URL, syncRoot: URL,
         || relative.hasPrefix("Library/Containers/") || relative.hasPrefix("Library/Group Containers/") {
         throw AppSettingsSyncError.managedByMacOS
     }
+}
+
+/// Everything checked before mirroring `local` (see `FolderMirror`): it may
+/// be in the system /Library as well as the home folder.
+func validateMirroredSettingsPath(_ local: URL, syncRoot: URL,
+                                  home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+    guard isMirrorableFolder(local, home: home) else { throw AppSettingsSyncError.unsafePath }
+    if let relative = homeRelativePath(of: local, home: home) {
+        try validateSettingsLocation(local, relative: relative, syncRoot: syncRoot)
+    } else {
+        try validateNoOverlap(local, syncRoot: syncRoot)
+    }
+}
+
+/// Checks shared by linking and mirroring, for a path inside the home folder.
+private func validateSettingsLocation(_ local: URL, relative: String, syncRoot: URL) throws {
+    if tooBroadRelativePaths.contains(relative) { throw AppSettingsSyncError.tooBroad }
+    if relative.hasPrefix("Library/Mobile Documents") || relative.hasPrefix("Library/CloudStorage") {
+        throw AppSettingsSyncError.insideCloudFolder
+    }
+    try validateNoOverlap(local, syncRoot: syncRoot)
+}
+
+private func validateNoOverlap(_ local: URL, syncRoot: URL) throws {
     let localPath = local.standardizedFileURL.path
     let rootPath = syncRoot.standardizedFileURL.path
     if localPath == rootPath || localPath.hasPrefix(rootPath + "/") || rootPath.hasPrefix(localPath + "/") {
@@ -753,6 +798,21 @@ func appSettingsStatus(local: URL, remote: URL?) -> AppSettingsSyncStatus {
     return .notSynced(inDestination: false)
 }
 
+/// Status of an item kept as a real folder (see `FolderMirror`): synced when
+/// this Mac mirrors it into `remote`. A link still there from before (made by
+/// an older AudioBunny, by Takeover, or by hand) counts as not synced, and
+/// syncing swaps it for a real folder.
+func mirroredSettingsStatus(local: URL, remote: URL?, mirror: FolderMirror) -> AppSettingsSyncStatus {
+    let fm = FileManager.default
+    if let synced = mirror.syncedURL(for: local) {
+        return synced.standardizedFileURL.path == remote?.standardizedFileURL.path ? .synced : .linkedElsewhere(synced.path)
+    }
+    if let remote, fm.fileExists(atPath: remote.path) { return .notSynced(inDestination: true) }
+    let isLink = (try? fm.destinationOfSymbolicLink(atPath: local.path)) != nil
+    if !isLink && !fm.fileExists(atPath: local.path) { return .notFound }
+    return .notSynced(inDestination: false)
+}
+
 // MARK: - Plugins by brand
 
 /// Installed plugins from one maker, for the Plugins part of the list.
@@ -845,6 +905,7 @@ func settingsSuggestions(items: [AppSettingsItem],
         if linkedPaths.contains(where: { settingsPath($0, isInside: item.relativePath) }) { continue }
         guard case .notSynced(let inDestination) = status(item) else { continue }
         if item.source == .audioApp && item.appInstalled == false { continue }
+        if !item.suggested { continue }
         let reason: SettingsSuggestionReason
         if inDestination {
             reason = .syncedOnAnotherMac
@@ -883,7 +944,8 @@ struct SettingsSyncPrefs: Codable, Equatable {
     /// Mac), otherwise an absolute path.
     var destination: String?
     /// Folders and files the user added by hand, as "owner<TAB>home-relative path"
-    /// (account settings only hold strings and arrays of strings).
+    /// ("owner<TAB>/Library/…" for a system folder; account settings only hold
+    /// strings and arrays of strings).
     var customPaths: [String]?
 
     enum CodingKeys: String, CodingKey {
@@ -908,7 +970,9 @@ struct SettingsSyncPrefs: Codable, Equatable {
         var result: [String: [String]] = [:]
         for entry in entries {
             let parts = entry.split(separator: "\t", maxSplits: 1).map(String.init)
-            guard parts.count == 2, !parts[1].hasPrefix("/"), !parts[1].contains("..") else { continue }
+            // Home-relative, or a system folder that's mirrored ("/Library/…").
+            guard parts.count == 2, !parts[1].hasPrefix("/") || parts[1].hasPrefix("/Library/"),
+                  !parts[1].contains("..") else { continue }
             result[parts[0], default: []].append(parts[1])
         }
         return result
@@ -953,14 +1017,18 @@ final class AppSettingsSyncManager: ObservableObject {
     /// Whether to mirror the user's choices to their account when signed in
     /// (off in tests, so they never touch a real account).
     private let syncsToAccount: Bool
+    /// Which real folders this Mac copies both ways (see `FolderMirror`).
+    let mirror: FolderMirror
 
     init(userDefaults: UserDefaults = .standard,
          home: URL = FileManager.default.homeDirectoryForCurrentUser,
          syncsToAccount: Bool = true,
-         applicationFolders: [URL]? = nil) {
+         applicationFolders: [URL]? = nil,
+         mirror: FolderMirror = .shared) {
         self.userDefaults = userDefaults
         self.home = home
         self.syncsToAccount = syncsToAccount
+        self.mirror = mirror
         self.applicationFolders = applicationFolders ?? defaultApplicationFolders(home: home)
         // A newer app's bundled catalog beats an older cached download.
         catalog = [SettingsCatalog.loadCached(), SettingsCatalog.bundled].compactMap { $0 }.max { $0.version < $1.version } ?? .bundled
@@ -982,8 +1050,10 @@ final class AppSettingsSyncManager: ObservableObject {
             }
         }
         let home = self.home
+        let mirror = self.mirror
         return collapseNestedSettingsItems(result) {
-            (try? FileManager.default.destinationOfSymbolicLink(atPath: home.appendingPathComponent($0).path)) != nil
+            let local = settingsLocalURL($0, home: home)
+            return (try? FileManager.default.destinationOfSymbolicLink(atPath: local.path)) != nil || mirror.isMirrored(local)
         }
     }
 
@@ -1051,10 +1121,11 @@ final class AppSettingsSyncManager: ObservableObject {
         let manifest = self.manifest
         let catalog = self.catalog
         let applicationFolders = self.applicationFolders
+        let mirror = self.mirror
         let (found, bundleURLs) = await Task.detached(priority: .userInitiated) {
             let bundles = installedAppBundles(in: applicationFolders)
             let found = discoverAppSettingsItems(home: home, manifest: manifest, plugins: plugins, catalog: catalog,
-                                                 installedBundles: Set(bundles.keys))
+                                                 installedBundles: Set(bundles.keys), mirror: mirror)
             return (found, installedAppURLsByOwner(for: found, catalog: catalog, bundles: bundles))
         }.value
         discoveredItems = found
@@ -1062,7 +1133,9 @@ final class AppSettingsSyncManager: ObservableObject {
         hasDiscovered = true
         isDiscovering = false
 
-        let targets = Set(items.map(\.relativePath)).map { ($0, home.appendingPathComponent($0)) }
+        await convertLinksToRealFolders()
+
+        let targets = Set(items.map(\.relativePath)).map { ($0, settingsLocalURL($0, home: home)) }
         sizes = await Task.detached(priority: .utility) {
             Dictionary(uniqueKeysWithValues: targets.map { ($0.0, appSettingsDiskSize($0.1)) })
         }.value
@@ -1093,6 +1166,40 @@ final class AppSettingsSyncManager: ObservableObject {
 
     func localURL(for item: AppSettingsItem) -> URL { item.localURL(home: home) }
 
+    /// Whether `item` is kept as a real folder and copied both ways, instead of linked.
+    func keepsRealFolder(_ item: AppSettingsItem) -> Bool { item.keepsRealFolder(home: home) }
+
+    /// Items an earlier AudioBunny linked that plug-in installers write into
+    /// (links to their own folder in the destination): each link is swapped
+    /// for a real copy of that folder, which is then mirrored. Runs after
+    /// every discovery, so nothing is left linked there.
+    func convertLinksToRealFolders() async {
+        let fm = FileManager.default
+        let pending: [(owner: String, local: URL, remote: URL)] = items.compactMap { item in
+            guard keepsRealFolder(item), let remote = remoteURL(for: item) else { return nil }
+            let local = localURL(for: item)
+            guard let target = try? fm.destinationOfSymbolicLink(atPath: local.path),
+                  URL(fileURLWithPath: target).standardizedFileURL.path == remote.standardizedFileURL.path else { return nil }
+            return (item.owner, local, remote)
+        }
+        guard !pending.isEmpty else { return }
+        let mirror = self.mirror
+        let home = self.home
+        let failed = await Task.detached(priority: .userInitiated) {
+            pending.compactMap { entry -> String? in
+                do {
+                    try mirror.start(local: entry.local, synced: entry.remote, home: home)
+                    return nil
+                } catch {
+                    return "\(entry.owner) (\(error.localizedDescription))"
+                }
+            }
+        }.value
+        if !failed.isEmpty {
+            lastError = "Couldn't turn these links back into real folders: \(failed.joined(separator: ", "))."
+        }
+    }
+
     func remoteURL(for item: AppSettingsItem) -> URL? {
         guard let destination, let name = recordedSettingsName(for: item.relativePath, manifest: manifest) else {
             return nil
@@ -1103,6 +1210,9 @@ final class AppSettingsSyncManager: ObservableObject {
     func status(for item: AppSettingsItem) -> AppSettingsSyncStatus {
         guard destination != nil else { return .noDestination }
         guard destinationAvailable else { return .destinationMissing }
+        if keepsRealFolder(item) {
+            return mirroredSettingsStatus(local: localURL(for: item), remote: remoteURL(for: item), mirror: mirror)
+        }
         return appSettingsStatus(local: localURL(for: item), remote: remoteURL(for: item))
     }
 
@@ -1147,13 +1257,20 @@ final class AppSettingsSyncManager: ObservableObject {
 
     @discardableResult
     func addCustomItem(at url: URL, owner: String = otherSettingsOwner) -> Bool {
-        guard let relative = homeRelativePath(of: url, home: home) else {
+        // A system folder (in /Library) can be added too; it's mirrored, never linked.
+        let mirrored = requiresRealFolder(url, home: home)
+        guard let relative = homeRelativePath(of: url, home: home)
+                ?? (mirrored && isMirrorableFolder(url, home: home) ? url.standardizedFileURL.path : nil) else {
             lastError = AppSettingsSyncError.unsafePath.errorDescription
             return false
         }
         if let destination {
             do {
-                try validateAppSettingsPath(url, syncRoot: destination, home: home)
+                if mirrored {
+                    try validateMirroredSettingsPath(url, syncRoot: destination, home: home)
+                } else {
+                    try validateAppSettingsPath(url, syncRoot: destination, home: home)
+                }
             } catch {
                 lastError = error.localizedDescription
                 return false
@@ -1252,11 +1369,18 @@ final class AppSettingsSyncManager: ObservableObject {
         let local = localURL(for: item)
         let remote = destination.appendingPathComponent(name)
         let home = self.home
+        let mirror = keepsRealFolder(item) ? self.mirror : nil
         workingPaths.insert(relative)
         defer { workingPaths.remove(relative) }
         do {
             try await Task.detached(priority: .userInitiated) {
-                try linkAppSettings(local: local, toSynced: remote, syncRoot: destination, home: home)
+                if let mirror {
+                    // Plug-in installers write here: keep it real, copy both ways.
+                    try validateMirroredSettingsPath(local, syncRoot: destination, home: home)
+                    try mirror.start(local: local, synced: remote, home: home)
+                } else {
+                    try linkAppSettings(local: local, toSynced: remote, syncRoot: destination, home: home)
+                }
             }.value
             var updated = loadSettingsManifest(destination: destination)
             updated[name] = relative
@@ -1269,15 +1393,21 @@ final class AppSettingsSyncManager: ObservableObject {
     }
 
     /// Leaves the destination's copy (and its manifest entry) in place — other
-    /// Macs may still be linked to it.
+    /// Macs may still be linked to it. A mirrored folder just stops being
+    /// copied; both copies keep their files.
     func disableSync(for item: AppSettingsItem) async {
         let local = localURL(for: item)
         let relative = item.relativePath
+        let mirror = self.mirror.isMirrored(local) ? self.mirror : nil
         workingPaths.insert(relative)
         defer { workingPaths.remove(relative) }
         do {
             try await Task.detached(priority: .userInitiated) {
-                try unlinkAppSettings(local: local)
+                if let mirror {
+                    try mirror.stop(local: local)
+                } else {
+                    try unlinkAppSettings(local: local)
+                }
             }.value
             lastError = nil
         } catch {

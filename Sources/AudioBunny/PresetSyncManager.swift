@@ -17,6 +17,7 @@ enum PresetSyncError: LocalizedError, Equatable {
     case unexpectedFile
     case alreadyLinkedElsewhere(String)
     case notLinked
+    case installerFolder
 
     var errorDescription: String? {
         switch self {
@@ -28,6 +29,8 @@ enum PresetSyncError: LocalizedError, Equatable {
             return "Already linked to \(path) — remove that link by hand first."
         case .notLinked:
             return "This folder isn't currently synced."
+        case .installerFolder:
+            return "Plug-in installers write into this folder and fail through a link, so it's kept as a real folder and copied instead."
         }
     }
 }
@@ -47,6 +50,7 @@ func linkPresetDirectory(local localDir: URL, toSynced remoteDir: URL) throws {
     guard isSafeSyncDirectory(localDir), isSafeSyncDirectory(remoteDir) else {
         throw PresetSyncError.unsafePath
     }
+    if requiresRealFolder(localDir) { throw PresetSyncError.installerFolder }
 
     if let existingDestPath = try? fm.destinationOfSymbolicLink(atPath: localDir.path) {
         let existing = URL(fileURLWithPath: existingDestPath).standardizedFileURL.path
@@ -235,7 +239,8 @@ enum PresetSyncStatus: Equatable {
     case noSyncFolder
     /// Not linked — the folder is still local-only.
     case notSynced
-    /// Linked to the expected folder inside the chosen sync folder.
+    /// Linked to (or, for a folder plug-in installers write into, mirrored
+    /// with) the expected folder inside the chosen sync folder.
     case synced
     /// Linked, but to somewhere other than the current sync folder — probably
     /// left over from a different sync folder choice. Needs manual attention.
@@ -252,9 +257,17 @@ final class PresetSyncManager: ObservableObject {
     private let userDefaults: UserDefaults
     private let folderDefaultsKey = "audiobunny.presetSyncFolder"
     private let manualFoldersDefaultsKey = "audiobunny.presetSyncManualFolders"
+    /// Folders plug-in installers write into (~/Library/Audio/Presets, Native
+    /// Instruments' folders) are never linked: they stay real and this copies
+    /// them both ways (see `FolderMirror`).
+    let mirror: FolderMirror
+    let home: URL
 
-    init(userDefaults: UserDefaults = .standard) {
+    init(userDefaults: UserDefaults = .standard, mirror: FolderMirror = .shared,
+         home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.userDefaults = userDefaults
+        self.mirror = mirror
+        self.home = home
         if let path = userDefaults.string(forKey: folderDefaultsKey) {
             syncFolderURL = URL(fileURLWithPath: path)
         }
@@ -283,8 +296,19 @@ final class PresetSyncManager: ObservableObject {
         syncFolderURL?.appendingPathComponent(target.remoteName)
     }
 
+    /// Whether `target` stays a real folder copied both ways instead of a link.
+    func keepsRealFolder(_ target: SyncTarget) -> Bool {
+        requiresRealFolder(target.localURL, home: home)
+    }
+
     func status(for target: SyncTarget) -> PresetSyncStatus {
         guard let remote = remoteDirectory(for: target) else { return .noSyncFolder }
+        if keepsRealFolder(target) {
+            // A link left from before counts as not synced; Sync swaps it for a real folder.
+            guard let synced = mirror.syncedURL(for: target.localURL) else { return .notSynced }
+            let existing = synced.standardizedFileURL.path
+            return existing == remote.standardizedFileURL.path ? .synced : .linkedElsewhere(existing)
+        }
         if let destPath = try? FileManager.default.destinationOfSymbolicLink(atPath: target.localURL.path) {
             let existing = URL(fileURLWithPath: destPath).standardizedFileURL.path
             return existing == remote.standardizedFileURL.path ? .synced : .linkedElsewhere(existing)
@@ -300,11 +324,17 @@ final class PresetSyncManager: ObservableObject {
             return
         }
         let local = target.localURL
+        let mirror = keepsRealFolder(target) ? self.mirror : nil
+        let home = self.home
         workingKeys.insert(target.id)
         defer { workingKeys.remove(target.id) }
         do {
             try await Task.detached(priority: .userInitiated) {
-                try linkPresetDirectory(local: local, toSynced: remote)
+                if let mirror {
+                    try mirror.start(local: local, synced: remote, home: home)
+                } else {
+                    try linkPresetDirectory(local: local, toSynced: remote)
+                }
             }.value
             lastError = nil
         } catch {
@@ -314,15 +344,50 @@ final class PresetSyncManager: ObservableObject {
 
     func disableSync(for target: SyncTarget) async {
         let local = target.localURL
+        let mirror = self.mirror.isMirrored(local) ? self.mirror : nil
         workingKeys.insert(target.id)
         defer { workingKeys.remove(target.id) }
         do {
             try await Task.detached(priority: .userInitiated) {
-                try unlinkPresetDirectory(local: local)
+                if let mirror {
+                    try mirror.stop(local: local) // both copies keep their files
+                } else {
+                    try unlinkPresetDirectory(local: local)
+                }
             }.value
             lastError = nil
         } catch {
             lastError = "Couldn't stop syncing \(target.label) (\(target.owner)): \(error.localizedDescription)"
+        }
+    }
+
+    /// Targets an earlier AudioBunny linked to their folder in the sync folder
+    /// that plug-in installers write into: each link is swapped for a real
+    /// copy of that folder, which is then mirrored.
+    func convertLinksToRealFolders(_ targets: [SyncTarget]) async {
+        let fm = FileManager.default
+        let pending: [(label: String, local: URL, remote: URL)] = targets.compactMap { target in
+            guard keepsRealFolder(target), let remote = remoteDirectory(for: target),
+                  let destPath = try? fm.destinationOfSymbolicLink(atPath: target.localURL.path),
+                  URL(fileURLWithPath: destPath).standardizedFileURL.path == remote.standardizedFileURL.path
+            else { return nil }
+            return (target.label, target.localURL, remote)
+        }
+        guard !pending.isEmpty else { return }
+        let mirror = self.mirror
+        let home = self.home
+        let failed = await Task.detached(priority: .userInitiated) {
+            pending.compactMap { entry -> String? in
+                do {
+                    try mirror.start(local: entry.local, synced: entry.remote, home: home)
+                    return nil
+                } catch {
+                    return "\(entry.label) (\(error.localizedDescription))"
+                }
+            }
+        }.value
+        if !failed.isEmpty {
+            lastError = "Couldn't turn these links back into real folders: \(failed.joined(separator: ", "))."
         }
     }
 }

@@ -1061,38 +1061,11 @@ func moveItemElevatingIfNeeded(from source: URL, to destination: URL) -> Bool {
     return privilegedMove(from: source.path, to: destination.path)
 }
 
-/// Runs `mv <from> <to>` with administrator privileges via AppleScript's
-/// `do shell script … with administrator privileges`, which triggers the
-/// standard macOS authentication dialog. Reserved as a fallback for when a
-/// plain move fails due to permissions — never used as the first attempt.
+/// Runs `mv <from> <to>` with administrator privileges (see
+/// `runPrivilegedShell`). Reserved as a fallback for when a plain move fails
+/// due to permissions — never used as the first attempt.
 private func privilegedMove(from sourcePath: String, to destPath: String) -> Bool {
-    let command = "mv \(shellQuoted(sourcePath)) \(shellQuoted(destPath))"
-    let script = "do shell script \(appleScriptQuoted(command)) with administrator privileges"
-
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-    process.arguments = ["-e", script]
-    process.standardOutput = FileHandle.nullDevice
-    process.standardError = FileHandle.nullDevice
-
-    guard (try? process.run()) != nil else { return false }
-    process.waitUntilExit()
-    return process.terminationStatus == 0
-}
-
-/// Wraps a path in single quotes for safe embedding in a shell command,
-/// escaping any embedded single quotes.
-private func shellQuoted(_ path: String) -> String {
-    "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
-}
-
-/// Escapes a (already shell-quoted) string for embedding inside an
-/// AppleScript double-quoted string literal.
-private func appleScriptQuoted(_ command: String) -> String {
-    let escaped = command
-        .replacingOccurrences(of: "\\", with: "\\\\")
-        .replacingOccurrences(of: "\"", with: "\\\"")
-    return "\"\(escaped)\""
+    runPrivilegedShell("mv \(shellQuoted(sourcePath)) \(shellQuoted(destPath))")
 }
 
 // MARK: - Async Timeout Helper

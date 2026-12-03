@@ -285,6 +285,51 @@ final class PresetSyncManagerTests: XCTestCase {
         XCTAssertEqual(manager.status(for: target), .notSynced)
     }
 
+    func testPresetFoldersInstallersWriteIntoAreMirroredNotLinked() async throws {
+        let fm = FileManager.default
+        let home = syncFolder.appendingPathComponent("Home")
+        let mirror = FolderMirror(stateURL: syncFolder.appendingPathComponent("mirrored-folders.json"))
+        let manager = PresetSyncManager(userDefaults: defaults, mirror: mirror, home: home)
+        manager.chooseSyncFolder(syncFolder.appendingPathComponent("Cloud"))
+        let local = home.appendingPathComponent("Library/Audio/Presets/Xfer Records/Serum")
+        try fm.createDirectory(at: local, withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: local.appendingPathComponent("a.fxp"))
+        let target = SyncTarget(owner: "Serum", localURL: local)
+        XCTAssertTrue(manager.keepsRealFolder(target))
+
+        await manager.enableSync(for: target)
+        XCTAssertNil(manager.lastError)
+        XCTAssertEqual(manager.status(for: target), .synced)
+        XCTAssertNil(try? fm.destinationOfSymbolicLink(atPath: local.path))
+
+        await manager.disableSync(for: target)
+        XCTAssertNil(manager.lastError)
+        XCTAssertEqual(manager.status(for: target), .notSynced)
+        XCTAssertTrue(fm.fileExists(atPath: local.appendingPathComponent("a.fxp").path))
+    }
+
+    func testOldPresetLinksBecomeMirroredRealFolders() async throws {
+        let fm = FileManager.default
+        let home = syncFolder.appendingPathComponent("Home")
+        let mirror = FolderMirror(stateURL: syncFolder.appendingPathComponent("mirrored-folders.json"))
+        let manager = PresetSyncManager(userDefaults: defaults, mirror: mirror, home: home)
+        manager.chooseSyncFolder(syncFolder.appendingPathComponent("Cloud"))
+        let local = home.appendingPathComponent("Library/Audio/Presets/u-he/Diva")
+        let target = SyncTarget(owner: "Diva", localURL: local)
+        let remote = try XCTUnwrap(manager.remoteDirectory(for: target))
+        try fm.createDirectory(at: remote, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: remote.appendingPathComponent("x.h2p"))
+        try fm.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: local, withDestinationURL: remote)
+        XCTAssertEqual(manager.status(for: target), .notSynced)
+
+        await manager.convertLinksToRealFolders([target])
+        XCTAssertNil(manager.lastError)
+        XCTAssertNil(try? fm.destinationOfSymbolicLink(atPath: local.path))
+        XCTAssertTrue(fm.fileExists(atPath: local.appendingPathComponent("x.h2p").path))
+        XCTAssertEqual(manager.status(for: target), .synced)
+    }
+
     func testManualFoldersPersistAcrossInstances() {
         let first = PresetSyncManager(userDefaults: defaults)
         let folder = syncFolder.appendingPathComponent("ManualPresets")

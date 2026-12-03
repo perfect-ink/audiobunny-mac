@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "apps": [
     {
       "name": "Ableton Live",
@@ -66,20 +66,48 @@
       "detail": "User content (Kontakt, Massive X, Komplete Kontrol…)",
       "paths": ["Documents/Native Instruments"],
       "appBundles": ["Native Access", "Kontakt", "Komplete Kontrol", "Maschine", "Reaktor", "Massive X", "Guitar Rig", "Traktor"]
+    },
+    {
+      "name": "Library Audio Plug-Ins",
+      "detail": "Every AU, VST and VST3 plug-in installed for all users",
+      "paths": ["/Library/Audio/Plug-Ins"],
+      "suggest": false
+    },
+    {
+      "name": "User Audio Plug-Ins",
+      "detail": "Plug-ins installed just for you",
+      "paths": ["Library/Audio/Plug-Ins"],
+      "suggest": false
+    },
+    {
+      "name": "Library Audio Presets",
+      "detail": "Presets installed for all users",
+      "paths": ["/Library/Audio/Presets"],
+      "suggest": false
+    },
+    {
+      "name": "User Audio Presets",
+      "detail": "Your presets, shared by every plug-in",
+      "paths": ["Library/Audio/Presets"],
+      "suggest": false
     }
   ],
   "pluginVendors": [
     {
       "manufacturer": "u-he",
-      "paths": ["Library/Application Support/u-he"]
+      "paths": ["Library/Application Support/u-he", "/Library/Application Support/u-he"]
     },
     {
       "manufacturer": "Valhalla DSP",
-      "paths": ["Library/Application Support/Valhalla DSP, LLC"]
+      "paths": ["Library/Application Support/Valhalla DSP, LLC", "/Library/Application Support/Valhalla DSP, LLC"]
     },
     {
       "manufacturer": "Native Instruments",
-      "paths": ["Library/Application Support/Native Instruments"]
+      "paths": ["Library/Application Support/Native Instruments", "/Library/Application Support/Native Instruments/{plugin}"]
+    },
+    {
+      "manufacturer": "Arturia",
+      "paths": ["Library/Arturia", "Library/Application Support/Arturia", "/Library/Arturia"]
     }
   ]
 }

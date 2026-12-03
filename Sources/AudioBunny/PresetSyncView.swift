@@ -132,11 +132,21 @@ struct PresetSyncSheet: View {
             }
         } message: {
             if let action = pendingAction {
-                Text(action.enabling
-                     ? "AudioBunny will move the existing contents of \(action.target.label) (\(action.target.owner)) into the sync folder, keep a backup alongside the original, and replace it with a link. This affects the real app or plugin on this Mac."
-                     : "This stops syncing \(action.target.label) (\(action.target.owner)) and copies its contents back into a normal local folder. The sync folder itself is untouched.")
+                Text(confirmationMessage(action))
             }
         }
+    }
+
+    private func confirmationMessage(_ action: (target: SyncTarget, enabling: Bool)) -> String {
+        let name = "\(action.target.label) (\(action.target.owner))"
+        if presetSyncManager.keepsRealFolder(action.target) {
+            return action.enabling
+                ? "Plug-in installers write into \(name), so it stays a real folder. AudioBunny copies newer files both ways between it and the sync folder now and every 10 minutes while it's open. Nothing is deleted on either side."
+                : "This stops copying \(name). Both this folder and the copy in the sync folder keep their files."
+        }
+        return action.enabling
+            ? "AudioBunny will move the existing contents of \(name) into the sync folder, keep a backup alongside the original, and replace it with a link. This affects the real app or plugin on this Mac."
+            : "This stops syncing \(name) and copies its contents back into a normal local folder. The sync folder itself is untouched."
     }
 
     private var confirmationTitle: String {
@@ -155,6 +165,7 @@ struct PresetSyncSheet: View {
         targets = await Task.detached(priority: .userInitiated) {
             syncTargets(plugins: plugins, manualFolders: manual, home: home)
         }.value
+        await presetSyncManager.convertLinksToRealFolders(targets)
     }
 
     @ViewBuilder

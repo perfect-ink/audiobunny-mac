@@ -6,7 +6,9 @@ import AppKit
 
 /// Moves audio apps' and plugins' settings into a destination folder (usually
 /// in iCloud Drive or Dropbox) and links each one back to where its app
-/// expects it.
+/// expects it. Folders plug-in installers write into (plug-ins, presets,
+/// plugin makers' folders) aren't linked: they stay real and are copied both
+/// ways with the destination (see `FolderMirror`).
 struct SettingsSyncView: View {
     @EnvironmentObject var syncManager: AppSettingsSyncManager
     @EnvironmentObject var pluginManager: PluginManager
@@ -131,7 +133,7 @@ struct SettingsSyncView: View {
             titleVisibility: .visible
         ) {
             if let action = pendingAction {
-                Button(action.enabling ? "Move and Link" : "Unlink", role: action.enabling ? nil : .destructive) {
+                Button(actionButtonTitle(action), role: action.enabling ? nil : .destructive) {
                     Task {
                         if action.enabling {
                             await syncManager.enableSync(for: action.item)
@@ -372,6 +374,9 @@ struct SettingsSyncView: View {
     private func syncAllMessage(_ suggestions: [SettingsSuggestion]) -> String {
         let names = suggestions.flatMap(\.owners)
         var message = "AudioBunny will move each one into the destination folder and put a link where it was. Anything another Mac already synced switches to that copy, keeping this Mac's as a backup. Quit these first: \(names.joined(separator: ", "))."
+        if suggestions.contains(where: { syncManager.keepsRealFolder($0.item) }) {
+            message += " Plugin folders that installers write into stay real folders here instead, copied both ways every 10 minutes."
+        }
         let total = suggestions.reduce(Int64(0)) { $0 + (syncManager.sizes[$1.item.relativePath] ?? 0) }
         if total >= largeItemBytes {
             message += " That's \(formattedSize(total)) in all."
@@ -389,8 +394,26 @@ struct SettingsSyncView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func actionButtonTitle(_ action: SettingsSyncAction) -> String {
+        if syncManager.keepsRealFolder(action.item) { return action.enabling ? "Sync" : "Stop Syncing" }
+        return action.enabling ? "Move and Link" : "Unlink"
+    }
+
     private func confirmationMessage(_ action: SettingsSyncAction) -> String {
         let name = action.item.owner
+        if syncManager.keepsRealFolder(action.item) {
+            if !action.enabling {
+                return "This stops copying \(name)'s folder. The folder on this Mac and the copy in the destination both keep their files."
+            }
+            var message = "Plug-in installers write into this folder and fail when it's a link, so it stays a real folder. AudioBunny copies newer files both ways between it and the destination now and every 10 minutes while it's open. Nothing is deleted on either side. If it's a link now, it's swapped for a real copy first."
+            if action.item.relativePath.hasPrefix("/") {
+                message += " You may be asked for your password, since only an administrator can write there."
+            }
+            if let size = syncManager.sizes[action.item.relativePath], size >= largeItemBytes {
+                message += " This is \(formattedSize(size))."
+            }
+            return message
+        }
         if !action.enabling {
             return "This copies \(name)'s settings back into a normal folder on this Mac. The copy in the destination is left alone, so other Macs linked to it keep working. Quit \(name) first."
         }
@@ -411,7 +434,7 @@ struct SettingsSyncAction {
     let inDestination: Bool
 
     var title: String {
-        enabling ? "Move and link \(item.owner) settings?" : "Unlink \(item.owner) settings?"
+        enabling ? "Sync \(item.owner)?" : "Stop syncing \(item.owner)?"
     }
 }
 
@@ -489,8 +512,10 @@ struct SettingsSyncRow: View {
                     Button("Sync") { pendingAction = SettingsSyncAction(item: item, enabling: true, inDestination: inDestination) }
                         .buttonStyle(.bordered)
                 case .synced:
-                    Button("Unlink") { pendingAction = SettingsSyncAction(item: item, enabling: false, inDestination: true) }
-                        .buttonStyle(.bordered)
+                    Button(syncManager.keepsRealFolder(item) ? "Stop Syncing" : "Unlink") {
+                        pendingAction = SettingsSyncAction(item: item, enabling: false, inDestination: true)
+                    }
+                    .buttonStyle(.bordered)
                 case .noDestination, .destinationMissing, .notFound, .linkedElsewhere:
                     EmptyView()
                 }
@@ -519,11 +544,12 @@ struct SettingsSyncRow: View {
         .padding(.vertical, 3)
     }
 
-    /// "~/Library/Application Support/FabFilter → FabFilter" once linked.
+    /// "~/Library/Application Support/FabFilter → FabFilter" once linked
+    /// ("⇄" for a real folder copied both ways).
     private func pathLine(_ status: AppSettingsSyncStatus) -> String {
-        let local = "~/" + item.relativePath
+        let local = settingsDisplayPath(item.relativePath)
         if status == .synced, let remote = syncManager.remoteURL(for: item) {
-            return "\(local) → \(remote.lastPathComponent)"
+            return "\(local) \(syncManager.keepsRealFolder(item) ? "⇄" : "→") \(remote.lastPathComponent)"
         }
         return local
     }

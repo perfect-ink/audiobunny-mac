@@ -39,6 +39,10 @@ struct AudioBunnyApp: App {
                     downloadManager.pluginManager = pluginManager
                     pluginManager.refresh()
                 }
+                // Plug-in, preset and plugin makers' folders are real folders
+                // copied both ways with their synced copy, at launch and every
+                // 10 minutes while AudioBunny is open (see FolderMirror).
+                .task { await FolderMirror.shared.keepInSync() }
                 // The web app's "Open in Mac App" button on /computers links
                 // here (audiobunny://sync — or bare audiobunny:// to just
                 // bring the app forward). Distinct from the OAuth sign-in

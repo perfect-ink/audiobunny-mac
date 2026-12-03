@@ -225,7 +225,11 @@ final class AppSettingsSyncTests: XCTestCase {
     func testBundledCatalogSyncsWholeMakerFolders() {
         let paths = SettingsCatalog.bundled.pluginVendors.flatMap(\.paths)
         XCTAssertTrue(paths.contains("Library/Application Support/Native Instruments"))
-        XCTAssertFalse(paths.contains { $0.contains("{plugin}") }, "plugin folders inside a maker's folder would nest")
+        // A per-plugin folder may only sit in a maker folder the catalog doesn't
+        // also list (NI's product folders in /Library), or the two would nest.
+        for path in paths where path.contains("{plugin}") {
+            XCTAssertFalse(paths.contains { path.hasPrefix($0 + "/") }, "\(path) would nest inside a maker's folder")
+        }
     }
 
     func testCollapseKeepsLinkedItemsAndDropsWhatAnAppFolderCovers() {
@@ -269,9 +273,16 @@ final class AppSettingsSyncTests: XCTestCase {
         let paths = catalog.appItems().map(\.relativePath)
             + catalog.pluginVendors.flatMap(\.paths).map { $0.replacingOccurrences(of: "{plugin}", with: "Plugin") }
         for path in paths {
-            XCTAssertFalse(path.hasPrefix("/") || path.hasPrefix("~"), "\(path) must be relative to home")
-            XCTAssertNoThrow(try validateAppSettingsPath(home.appendingPathComponent(path), syncRoot: destination, home: home),
-                             "\(path) can't be synced")
+            XCTAssertFalse(path.hasPrefix("~"), "\(path) must be relative to home, or a /Library folder")
+            XCTAssertTrue(!path.hasPrefix("/") || path.hasPrefix("/Library/"), "\(path) must be relative to home, or a /Library folder")
+            let local = settingsLocalURL(path, home: home)
+            if requiresRealFolder(local, home: home) {
+                XCTAssertNoThrow(try validateMirroredSettingsPath(local, syncRoot: destination, home: home),
+                                 "\(path) can't be mirrored")
+            } else {
+                XCTAssertNoThrow(try validateAppSettingsPath(local, syncRoot: destination, home: home),
+                                 "\(path) can't be synced")
+            }
         }
     }
 
@@ -399,7 +410,8 @@ final class AppSettingsSyncTests: XCTestCase {
     }
 
     func testBundledCatalogSaysHowToTellEachAppIsInstalled() {
-        for app in SettingsCatalog.bundled.apps {
+        // Plug-in and preset folders aren't apps; they're never suggested.
+        for app in SettingsCatalog.bundled.apps where app.suggest != false {
             XCTAssertFalse(app.appBundles?.isEmpty ?? true, "\(app.name) has no appBundles")
         }
     }
@@ -600,6 +612,8 @@ final class AppSettingsSyncManagerTests: XCTestCase {
     private var suiteName = ""
     private var defaults: UserDefaults!
     private var home: URL!
+    /// Mirrored folders are recorded here, never in this Mac's real list.
+    private var mirror: FolderMirror!
 
     override func setUp() {
         super.setUp()
@@ -608,6 +622,7 @@ final class AppSettingsSyncManagerTests: XCTestCase {
         home = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/AudioBunnyTests-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        mirror = FolderMirror(stateURL: home.appendingPathComponent("mirrored-folders.json"))
     }
 
     override func tearDown() {
@@ -618,7 +633,7 @@ final class AppSettingsSyncManagerTests: XCTestCase {
     }
 
     func testStatusReflectsDestinationChoiceAndAvailability() throws {
-        let manager = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false)
+        let manager = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false, mirror: mirror)
         let item = SettingsCatalog.bundled.appItems()[0]
         XCTAssertEqual(manager.status(for: item), .noDestination)
 
@@ -637,7 +652,7 @@ final class AppSettingsSyncManagerTests: XCTestCase {
 
     func testDestinationAndCustomItemsPersist() {
         let destination = home.appendingPathComponent("Settings Destination")
-        let first = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false)
+        let first = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false, mirror: mirror)
         first.chooseDestination(destination)
         XCTAssertTrue(first.addCustomItem(at: home.appendingPathComponent("Library/Application Support/Serum"), owner: "Serum"))
         XCTAssertFalse(first.addCustomItem(at: URL(fileURLWithPath: "/etc/hosts")))
@@ -645,7 +660,7 @@ final class AppSettingsSyncManagerTests: XCTestCase {
         XCTAssertFalse(first.addCustomItem(at: home.appendingPathComponent("Library/Application Support/Serum/Presets")))
         XCTAssertEqual(first.lastError, AppSettingsSyncError.insideListedFolder("Serum").errorDescription)
 
-        let second = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false)
+        let second = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false, mirror: mirror)
         XCTAssertEqual(second.destination?.path, destination.path)
         XCTAssertEqual(second.items.filter(\.isCustom).map(\.relativePath), ["Library/Application Support/Serum"])
         XCTAssertEqual(second.items.filter(\.isCustom).map(\.owner), ["Serum"])
@@ -653,7 +668,7 @@ final class AppSettingsSyncManagerTests: XCTestCase {
 
     func testEnableAndDisableSyncRoundTripRecordsTheFolder() async throws {
         let destination = home.appendingPathComponent("Settings Destination")
-        let manager = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false)
+        let manager = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false, mirror: mirror)
         manager.chooseDestination(destination)
         // Something unrelated already called "REAPER" is in the destination.
         try FileManager.default.createDirectory(at: destination.appendingPathComponent("REAPER"),
@@ -685,7 +700,7 @@ final class AppSettingsSyncManagerTests: XCTestCase {
             try write("x", to: home.appendingPathComponent(path).appendingPathComponent("settings"))
         }
         let manager = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false,
-                                             applicationFolders: [apps])
+                                             applicationFolders: [apps], mirror: mirror)
         XCTAssertTrue(manager.suggestions.isEmpty) // no destination yet
         manager.chooseDestination(home.appendingPathComponent("Settings Destination"))
         await manager.runDiscovery(plugins: [(name: "Pro-Q 3", manufacturer: "FabFilter")])
@@ -700,7 +715,7 @@ final class AppSettingsSyncManagerTests: XCTestCase {
         XCTAssertEqual(manager.dismissedSuggestionCount, 1)
         // Dismissals stick across launches.
         let relaunched = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false,
-                                                applicationFolders: [apps])
+                                                applicationFolders: [apps], mirror: mirror)
         XCTAssertEqual(relaunched.dismissedSuggestions, [fabFilter.item.relativePath])
         manager.restoreDismissedSuggestions()
         XCTAssertEqual(manager.dismissedSuggestionCount, 0)
@@ -710,6 +725,77 @@ final class AppSettingsSyncManagerTests: XCTestCase {
         XCTAssertNil(manager.lastError)
         XCTAssertTrue(manager.suggestions.filter { paths.contains($0.item.relativePath) }.isEmpty)
         XCTAssertTrue(try isSymlink(home.appendingPathComponent("Library/Application Support/REAPER")))
+        // A plugin's Application Support folder stays real and is mirrored.
+        let fabFilterFolder = home.appendingPathComponent("Library/Application Support/FabFilter")
+        XCTAssertFalse(try isSymlink(fabFilterFolder))
+        XCTAssertTrue(mirror.isMirrored(fabFilterFolder))
+    }
+
+    // MARK: Folders plug-in installers write into
+
+    func testInstallerFoldersAreMirroredNotLinked() async throws {
+        let fm = FileManager.default
+        let destination = home.appendingPathComponent("Settings Destination")
+        let manager = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false, mirror: mirror)
+        manager.chooseDestination(destination)
+        let item = AppSettingsItem(owner: "Audio Presets", detail: "", relativePath: "Library/Audio/Presets")
+        XCTAssertTrue(manager.keepsRealFolder(item))
+        let local = item.localURL(home: home)
+        try write("a", to: local.appendingPathComponent("Xfer Records/Serum/a.fxp"))
+
+        await manager.enableSync(for: item)
+        XCTAssertNil(manager.lastError)
+        XCTAssertEqual(manager.status(for: item), .synced)
+        XCTAssertFalse(try isSymlink(local))
+        let remote = try XCTUnwrap(manager.remoteURL(for: item))
+        // The copy out runs in the background.
+        for _ in 0..<50 where !fm.fileExists(atPath: remote.appendingPathComponent("Xfer Records/Serum/a.fxp").path) {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertEqual(try String(contentsOf: remote.appendingPathComponent("Xfer Records/Serum/a.fxp"), encoding: .utf8), "a")
+
+        // Another Mac's preset arrives on the next pass; deleting here never deletes there.
+        try write("b", to: remote.appendingPathComponent("u-he/Diva/b.h2p"))
+        try fm.removeItem(at: local.appendingPathComponent("Xfer Records/Serum/a.fxp"))
+        XCTAssertEqual(mirror.syncAll(), [])
+        XCTAssertTrue(fm.fileExists(atPath: local.appendingPathComponent("u-he/Diva/b.h2p").path))
+        XCTAssertTrue(fm.fileExists(atPath: local.appendingPathComponent("Xfer Records/Serum/a.fxp").path))
+
+        // Stopping leaves both copies.
+        await manager.disableSync(for: item)
+        XCTAssertNil(manager.lastError)
+        XCTAssertFalse(mirror.isMirrored(local))
+        XCTAssertTrue(fm.fileExists(atPath: local.appendingPathComponent("u-he/Diva/b.h2p").path))
+        XCTAssertEqual(manager.status(for: item), .notSynced(inDestination: true))
+    }
+
+    func testDiscoveryTurnsOldLinksIntoMirroredRealFolders() async throws {
+        let destination = home.appendingPathComponent("Settings Destination")
+        let remote = destination.appendingPathComponent("u-he")
+        try write("x", to: remote.appendingPathComponent("Diva/x.h2p"))
+        try saveSettingsManifest(["u-he": "Library/Application Support/u-he"], destination: destination)
+        let local = home.appendingPathComponent("Library/Application Support/u-he")
+        try FileManager.default.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: local, withDestinationURL: remote)
+
+        let manager = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false, mirror: mirror)
+        manager.chooseDestination(destination)
+        await manager.runDiscovery(plugins: [(name: "Diva", manufacturer: "u-he")])
+
+        XCTAssertNil(manager.lastError)
+        XCTAssertFalse(try isSymlink(local))
+        XCTAssertEqual(try String(contentsOf: local.appendingPathComponent("Diva/x.h2p"), encoding: .utf8), "x")
+        XCTAssertEqual(mirror.syncedURL(for: local)?.standardizedFileURL.path, remote.standardizedFileURL.path)
+        let item = try XCTUnwrap(manager.items.first { $0.relativePath == "Library/Application Support/u-he" })
+        XCTAssertEqual(manager.status(for: item), .synced)
+    }
+
+    func testLinkingRefusesInstallerFolders() throws {
+        let local = home.appendingPathComponent("Library/Audio/Plug-Ins/VST3")
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try validateAppSettingsPath(local, syncRoot: home.appendingPathComponent("Dest"), home: home)) {
+            XCTAssertEqual($0 as? AppSettingsSyncError, .installerFolder)
+        }
     }
 
     private func write(_ text: String, to url: URL) throws {
@@ -735,8 +821,9 @@ final class AppSettingsSyncManagerTests: XCTestCase {
         let encoded = SettingsSyncPrefs.encodeCustomPaths(paths)
         XCTAssertEqual(encoded, ["Other\tDocuments/a", "Other\tDocuments/b", "Serum\tLibrary/Application Support/Serum"])
         XCTAssertEqual(SettingsSyncPrefs.decodeCustomPaths(encoded), paths)
-        // Anything that isn't a home-relative path is dropped.
+        // Anything that isn't a home-relative path or a system /Library folder is dropped.
         XCTAssertEqual(SettingsSyncPrefs.decodeCustomPaths(["X\t/etc", "X\t../up", "no tab"]), [:])
+        XCTAssertEqual(SettingsSyncPrefs.decodeCustomPaths(["Arturia\t/Library/Arturia"]), ["Arturia": ["/Library/Arturia"]])
     }
 
     func testPrefsUseTheAccountSettingsKeys() throws {
@@ -747,7 +834,7 @@ final class AppSettingsSyncManagerTests: XCTestCase {
 
     func testApplyAdoptsAccountChoicesWithoutOverridingThisMacsDestination() throws {
         try FileManager.default.createDirectory(at: home.appendingPathComponent("Dropbox"), withIntermediateDirectories: true)
-        let manager = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false)
+        let manager = AppSettingsSyncManager(userDefaults: defaults, home: home, syncsToAccount: false, mirror: mirror)
         let account = SettingsSyncPrefs(destination: "~/Dropbox/AudioBunny/Settings",
                                         customPaths: ["Serum\tLibrary/Application Support/Serum"])
 
