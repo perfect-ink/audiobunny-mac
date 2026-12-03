@@ -43,15 +43,7 @@ final class DropInstallManager: ObservableObject {
         Task {
             // Matching needs the plugin list; at launch the first scan may still be running.
             while pluginManager.isScanning { try? await Task.sleep(for: .milliseconds(300)) }
-            let scanned = pluginManager.plugins.map { plugin in
-                (name: plugin.name, manufacturer: plugin.manufacturer, type: plugin.type,
-                 fileURL: plugin.fileURL,
-                 auCodes: plugin.audioComponentDescription.map {
-                     AUCodeKey(type: auCodeString($0.componentType),
-                               subtype: auCodeString($0.componentSubType),
-                               manufacturer: auCodeString($0.componentManufacturer))
-                 })
-            }
+            let scanned = pluginManager.presetCandidateInputs
             let root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("AudioBunny-drop-\(UUID().uuidString)", isDirectory: true)
             let (candidates, dropped) = await Task.detached(priority: .userInitiated) {

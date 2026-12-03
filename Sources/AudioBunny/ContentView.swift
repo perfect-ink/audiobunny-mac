@@ -202,7 +202,7 @@ struct ContentView: View {
             case .plugins:
                 myPlugins
             case .presets:
-                PresetsView()
+                LocalPresetsView()
             case .projects:
                 LiveProjectsView()
             case .samples:

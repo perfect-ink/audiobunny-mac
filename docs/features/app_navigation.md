@@ -7,7 +7,7 @@ The Mac app's window is organized into three top-level tabs, each with its own r
 | Tab | Sections | What's there |
 |---|---|---|
 | **Discover** | Plugins, Presets, Samples | The plugin catalog with one-click install, uploaded presets, and samples (coming soon) |
-| **Library** | Plugins, Presets, Projects, Samples | What's on this Mac: My Plugins, My Presets, My Projects, My Samples |
+| **Library** | Plugins, Presets, Projects, Samples | What's on this Mac: My Plugins, the presets on disk grouped by plugin, My Projects, My Samples |
 | **Sync** | Plugins, Presets, Settings | Plugins on each of your Macs and what projects are missing (signed in), preset folder sync, and Settings Sync |
 
 - The tab and each tab's section are remembered on each Mac (`audiobunny.activeTab`, `audiobunny.librarySection`, `audiobunny.syncSection`, `audiobunny.discoverResource` in user defaults). The tab's raw values are the old ones (`browse`, `library`, `settingsSync`), so a Mac that was on Discover, My Plugins or Settings Sync opens in the same place.
@@ -19,11 +19,17 @@ The Mac app's window is organized into three top-level tabs, each with its own r
 
 - `ContentView.swift`: `AppTab`, `LibrarySection`, `SyncSection`, `libraryTab`, `syncTab`.
 - `SharedUI.swift`: `SectionTab` and `SectionTabBar`, the section row every tab uses (Discover's `DiscoverResource` too).
+- `LocalPresets.swift`: Library → Presets. `scanLocalPresets` finds each installed plugin's preset files in the folders Sync Presets finds (`locatePluginFolders`) and the folder drag-and-drop installs into, searching inside them. A file in two plugins' folders goes to the plugin whose folder is more specific. `LocalPresetLibrary` runs the scan off the main thread each time the section opens; `LocalPresetsView` lists plugins with counts, and each plugin's presets with Show in Finder.
 - `PresetSyncView.swift` (`PresetSyncView`) and `ComputersView.swift` (`ComputersView`): the two former sheets.
+
+## Tests
+
+- `LocalPresetsTests`: standard and vendor folders, subfolders, a file in two plugins' folders, plugins without presets, folders listed.
 
 ## Known limits
 
-- Library → Presets still shows the uploaded-preset list, the same as Discover → Presets. Listing the presets on disk per plugin is the next step.
+- Library → Presets only finds the formats drag-and-drop knows (`presetFileExtensions`), in folders named for the plugin or its maker. Presets a plugin keeps somewhere else, or inside its own database, aren't listed. Ableton's own presets aren't listed.
+
 - Discover → Presets shows uploaded presets, not the preset packs the web shows.
 - There's no Sync overview yet, and no "install missing plugins" action.
 

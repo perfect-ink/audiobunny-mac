@@ -28,7 +28,7 @@ struct DiscoverView: View {
             case .plugins:
                 StoreView()
             case .presets:
-                PresetsView(isDiscover: true)
+                PresetsView()
             case .samples:
                 VStack(spacing: 12) {
                     Image(systemName: "play.circle")

@@ -16,6 +16,7 @@ struct AudioBunnyApp: App {
     @StateObject private var sampleManager = SampleManager()
     @StateObject private var computerSyncManager = ComputerSyncManager()
     @StateObject private var dropInstallManager = DropInstallManager()
+    @StateObject private var localPresetLibrary = LocalPresetLibrary()
 
     var body: some Scene {
         // Empty title + .unifiedCompact: shrinks the real title bar down to
@@ -34,6 +35,7 @@ struct AudioBunnyApp: App {
                 .environmentObject(sampleManager)
                 .environmentObject(computerSyncManager)
                 .environmentObject(dropInstallManager)
+                .environmentObject(localPresetLibrary)
                 .frame(minWidth: 900, minHeight: 600)
                 .task {
                     downloadManager.pluginManager = pluginManager

@@ -5,14 +5,13 @@ import AuthenticationServices
 // MARK: - Presets View
 
 struct PresetsView: View {
-    var isDiscover = false
     @EnvironmentObject var presetManager: PresetManager
     @State private var selectedPreset: APIPreset? = nil
     @State private var showUploadSheet = false
 
     var body: some View {
         VStack(spacing: 0) {
-            TabActionBar(title: isDiscover ? "Discover Presets" : "My Presets") {
+            TabActionBar(title: "Discover Presets") {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
