@@ -29,4 +29,4 @@ The Mac app's window is organized into three top-level tabs, each with its own r
 
 ## History
 
-- Implemented 2026-12-03 at Alex's request. Written in a cloud session without Swift; built and tested on Alex's Mac (see the commit).
+- Implemented 2026-12-03 at Alex's request. Written in a cloud session; `swift build` and `swift test` (234 tests, 0 failures) passed on Alex's Mac. Not clicked through in the running app yet. Not in a release yet.
