@@ -4,6 +4,7 @@
 - The **My Plugins** sidebar groups plugins into one section per manufacturer, alphabetically, with `Unknown` last. Each heading shows its row count.
 - The **Group: Manufacturer** button under the type and status filters turns this off, which shows Instruments, Effects and Uncategorized sections instead.
 - It is on by default, and the choice is remembered on each Mac (`audiobunny.library.groupByManufacturer` in user defaults).
+- Clicking a heading closes or reopens its section. The arrow points down while closed and up while open. Every section starts open, closed ones stay closed until the app quits, and "Show in My Plugins" reopens them all.
 - Grouped or not, the formats of one plugin share a row.
 
 ## How the manufacturer is chosen

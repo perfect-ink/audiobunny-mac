@@ -12,6 +12,13 @@ class PluginManager: ObservableObject {
     @Published var filterType: PluginType? = nil
     @Published var filterStatus: PluginStatusFilter = .all
     @Published var searchText = ""
+    /// Titles of the My Plugins list sections the user has closed. Held here so
+    /// it survives switching tabs; every section starts open.
+    @Published var collapsedSections: Set<String> = []
+
+    func toggleSection(_ title: String) {
+        collapsedSections.formSymmetricDifference([title])
+    }
 
     enum PluginStatusFilter: String, CaseIterable {
         case all = "All"

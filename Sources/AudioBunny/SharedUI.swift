@@ -54,3 +54,41 @@ struct SeparatedRows: View {
         }
     }
 }
+
+// MARK: - Accordion Header
+
+/// A list section heading that opens and closes its rows. The arrow points down
+/// while closed and up while open.
+struct AccordionHeader: View {
+    let title: String
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    @State private var isHovered = false
+
+    static func symbol(isExpanded: Bool) -> String {
+        isExpanded ? "chevron.up" : "chevron.down"
+    }
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: Self.symbol(isExpanded: isExpanded))
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isHovered ? .primary : .secondary)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(isHovered ? 0.08 : 0)))
+            .contentShape(Rectangle())
+            // Lines the title up with the rows below; the hover fill extends past it.
+            .padding(.horizontal, -6)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+    }
+}

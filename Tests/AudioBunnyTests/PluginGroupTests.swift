@@ -9,6 +9,20 @@ final class PluginGroupTests: XCTestCase {
                     fileURL: URL(fileURLWithPath: "/tmp/\(name).\(type.fileExtension ?? "")"))
     }
 
+    func testAccordionArrowFacesDownWhenCollapsedAndUpWhenExpanded() {
+        XCTAssertEqual(AccordionHeader.symbol(isExpanded: false), "chevron.down")
+        XCTAssertEqual(AccordionHeader.symbol(isExpanded: true), "chevron.up")
+    }
+
+    func testTogglingASectionClosesThenReopensIt() {
+        let manager = PluginManager()
+
+        manager.toggleSection("Arturia")
+        XCTAssertEqual(manager.collapsedSections, ["Arturia"])
+        manager.toggleSection("Arturia")
+        XCTAssertTrue(manager.collapsedSections.isEmpty)
+    }
+
     func testSameNameVariantsMergeIntoOneRow() {
         let groups = mergedByName([plugin("Serum", "Xfer"), plugin("serum", "Xfer", .vst3), plugin("Vital", "Vital Audio")])
 

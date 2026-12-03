@@ -118,6 +118,7 @@ struct ContentView: View {
             manager.filterType = nil
             manager.filterStatus = .all
         }
+        manager.collapsedSections = []
         selectedPlugin = plugin
     }
 
@@ -409,7 +410,13 @@ struct SidebarView: View {
     @ViewBuilder
     private func pluginSection(_ title: String, _ groups: [[AudioPlugin]]) -> some View {
         if !groups.isEmpty {
-            Section("\(title) (\(groups.count))") {
+            // Plain rows rather than a Section: a sidebar Section adds its own
+            // disclosure arrow, whose direction can't be changed.
+            let isExpanded = !manager.collapsedSections.contains(title)
+            AccordionHeader(title: "\(title) (\(groups.count))", isExpanded: isExpanded) {
+                manager.toggleSection(title)
+            }
+            if isExpanded {
                 ForEach(groups, id: \.self) { group in
                     MergedPluginRowView(group: group)
                         .tag(group[0])
