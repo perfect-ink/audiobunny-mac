@@ -10,8 +10,9 @@ final class PluginGroupTests: XCTestCase {
     }
 
     func testAccordionArrowFacesDownWhenCollapsedAndUpWhenExpanded() {
-        XCTAssertEqual(AccordionHeader.symbol(isExpanded: false), "chevron.down")
-        XCTAssertEqual(AccordionHeader.symbol(isExpanded: true), "chevron.up")
+        XCTAssertEqual(AccordionHeader.symbol, "chevron.down")
+        XCTAssertEqual(AccordionHeader.arrowRotation(isExpanded: false), 0)
+        XCTAssertEqual(AccordionHeader.arrowRotation(isExpanded: true), 180)
     }
 
     func testTogglingASectionClosesThenReopensIt() {

@@ -297,6 +297,7 @@ struct SidebarView: View {
     @EnvironmentObject var manager: PluginManager
     @Binding var selectedPlugin: AudioPlugin?
     @AppStorage(PluginGroupPreference.byManufacturerKey) private var groupByManufacturer = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -414,7 +415,11 @@ struct SidebarView: View {
             // disclosure arrow, whose direction can't be changed.
             let isExpanded = !manager.collapsedSections.contains(title)
             AccordionHeader(title: "\(title) (\(groups.count))", isExpanded: isExpanded) {
-                manager.toggleSection(title)
+                // Slides the rows open or closed and turns the arrow; with
+                // Reduce Motion on, the section changes at once.
+                withAnimation(reduceMotion ? nil : AccordionHeader.animation) {
+                    manager.toggleSection(title)
+                }
             }
             if isExpanded {
                 ForEach(groups, id: \.self) { group in
@@ -513,10 +518,15 @@ struct FilterBar: View {
                     .foregroundStyle(.secondary)
                     .font(.caption)
                 filterChip("Manufacturer", selected: groupByManufacturer) {
-                    groupByManufacturer.toggle()
+                    groupByManufacturer = true
                 }
-                .help(groupByManufacturer ? "Group by instrument or effect instead" : "Group plugins by manufacturer")
+                .help("Group plugins by manufacturer")
                 .accessibilityAddTraits(groupByManufacturer ? .isSelected : [])
+                filterChip("Type", selected: !groupByManufacturer) {
+                    groupByManufacturer = false
+                }
+                .help("Group plugins into instruments and effects")
+                .accessibilityAddTraits(groupByManufacturer ? [] : .isSelected)
             }
         }
         .font(.caption)

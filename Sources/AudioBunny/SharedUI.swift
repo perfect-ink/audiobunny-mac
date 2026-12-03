@@ -58,7 +58,7 @@ struct SeparatedRows: View {
 // MARK: - Accordion Header
 
 /// A list section heading that opens and closes its rows. The arrow points down
-/// while closed and up while open.
+/// while closed and turns to point up while open.
 struct AccordionHeader: View {
     let title: String
     let isExpanded: Bool
@@ -66,8 +66,15 @@ struct AccordionHeader: View {
 
     @State private var isHovered = false
 
-    static func symbol(isExpanded: Bool) -> String {
-        isExpanded ? "chevron.up" : "chevron.down"
+    /// One down-pointing chevron, turned upside down while open, so the change
+    /// can animate as a rotation instead of swapping symbols.
+    static let symbol = "chevron.down"
+
+    /// Open/close timing, inside the 150 to 300 ms the design rules allow.
+    static let animation = Animation.easeInOut(duration: 0.2)
+
+    static func arrowRotation(isExpanded: Bool) -> Double {
+        isExpanded ? 180 : 0
     }
 
     var body: some View {
@@ -76,7 +83,8 @@ struct AccordionHeader: View {
                 Text(title)
                     .lineLimit(1)
                 Spacer()
-                Image(systemName: Self.symbol(isExpanded: isExpanded))
+                Image(systemName: Self.symbol)
+                    .rotationEffect(.degrees(Self.arrowRotation(isExpanded: isExpanded)))
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(isHovered ? .primary : .secondary)
