@@ -89,11 +89,8 @@ struct AccordionHeader: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(isHovered ? .primary : .secondary)
             .padding(.vertical, 4)
-            .padding(.horizontal, 6)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(isHovered ? 0.08 : 0)))
+            // No background fill: hovering only brightens the text and arrow.
             .contentShape(Rectangle())
-            // Lines the title up with the rows below; the hover fill extends past it.
-            .padding(.horizontal, -6)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
