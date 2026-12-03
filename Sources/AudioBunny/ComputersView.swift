@@ -1,9 +1,8 @@
 import SwiftUI
 
-// MARK: - Other Computers sheet (My Plugins → Computers)
+// MARK: - Sync → Plugins (what each of your Macs has)
 
-struct OtherComputersSheet: View {
-    @Binding var isPresented: Bool
+struct ComputersView: View {
     @EnvironmentObject var computerSyncManager: ComputerSyncManager
     @State private var selectedComputerID: Int?
 
@@ -19,15 +18,14 @@ struct OtherComputersSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: 640, height: 440)
         .task { await computerSyncManager.loadComputers() }
     }
 
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Computers").font(.title3).fontWeight(.semibold)
-                Text("Other Macs signed into your account, and what AudioBunny found there.")
+                Text("Plugins on Your Macs").font(.title3).fontWeight(.semibold)
+                Text("Every Mac signed into your account, the plugins AudioBunny found there, and what your projects are missing.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -39,12 +37,6 @@ struct OtherComputersSheet: View {
             }
             .buttonStyle(.plain)
             .help("Refresh the computer list")
-
-            Button { isPresented = false } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title3).foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
         }
         .padding(16)
     }

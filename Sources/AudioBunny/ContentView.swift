@@ -2,33 +2,75 @@ import SwiftUI
 import AppKit
 import Combine
 
+/// The top-level tabs. Each one has its own row of sections below it
+/// (`SectionTabBar`). Raw values are kept from the old tabs ("browse",
+/// "library", "settingsSync") so a remembered tab still opens the same place.
 enum AppTab: String, CaseIterable {
-    case browse
+    case discover = "browse"
     case library
-    case presets
-    case samples
-    case liveProjects
-    case settingsSync
+    case sync = "settingsSync"
 
     var title: String {
         switch self {
-        case .browse: return "Discover"
-        case .library: return "My Plugins"
-        case .presets: return "My Presets"
-        case .liveProjects: return "My Projects"
-        case .samples: return "My Samples"
-        case .settingsSync: return "Settings Sync"
+        case .discover: return "Discover"
+        case .library: return "Library"
+        case .sync: return "Sync"
         }
     }
 
     var icon: String {
         switch self {
-        case .browse: return "safari"
-        case .library: return "waveform"
+        case .discover: return "safari"
+        case .library: return "books.vertical"
+        case .sync: return "arrow.triangle.2.circlepath"
+        }
+    }
+}
+
+/// Library: what's on this Mac.
+enum LibrarySection: String, SectionTab {
+    case plugins, presets, projects, samples
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .plugins: return "Plugins"
+        case .presets: return "Presets"
+        case .projects: return "Projects"
+        case .samples: return "Samples"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .plugins: return "waveform"
         case .presets: return "music.note.list"
-        case .liveProjects: return "waveform.badge.exclamationmark"
+        case .projects: return "waveform.badge.exclamationmark"
         case .samples: return "play.circle"
-        case .settingsSync: return "gearshape.2"
+        }
+    }
+}
+
+/// Sync: keeping every Mac the same.
+enum SyncSection: String, SectionTab {
+    case plugins, presets, settings
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .plugins: return "Plugins"
+        case .presets: return "Presets"
+        case .settings: return "Settings"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .plugins: return "desktopcomputer"
+        case .presets: return "music.note.list"
+        case .settings: return "gearshape.2"
         }
     }
 }
@@ -42,8 +84,9 @@ struct ContentView: View {
     @State private var selectedPlugin: AudioPlugin? = nil
     @AppStorage("audiobunny.hasSeenDropHint") private var hasSeenDropHint = false
     @State private var showAccountSheet = false
-    @State private var showComputersSheet = false
-    @AppStorage("audiobunny.activeTab") private var activeTab: AppTab = .browse
+    @AppStorage("audiobunny.activeTab") private var activeTab: AppTab = .discover
+    @AppStorage("audiobunny.librarySection") private var librarySection: LibrarySection = .plugins
+    @AppStorage("audiobunny.syncSection") private var syncSection: SyncSection = .settings
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,18 +103,12 @@ struct ContentView: View {
 
             Group {
                 switch activeTab {
-                case .browse:
+                case .discover:
                     DiscoverView()
                 case .library:
                     libraryTab
-                case .presets:
-                    PresetsView()
-                case .liveProjects:
-                    LiveProjectsView()
-                case .samples:
-                    SamplesView()
-                case .settingsSync:
-                    SettingsSyncView()
+                case .sync:
+                    syncTab
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -92,9 +129,6 @@ struct ContentView: View {
         .sheet(isPresented: $showAccountSheet) {
             AccountSheet(isPresented: $showAccountSheet)
                 .environmentObject(presetManager)
-        }
-        .sheet(isPresented: $showComputersSheet) {
-            OtherComputersSheet(isPresented: $showComputersSheet)
         }
         .onChange(of: presetManager.currentUser) { newValue in
             guard newValue != nil else { return }
@@ -117,6 +151,7 @@ struct ContentView: View {
     /// filter that would hide it from the list.
     private func reveal(_ plugin: AudioPlugin) {
         activeTab = .library
+        librarySection = .plugins
         if !manager.filteredPlugins.contains(plugin) {
             manager.searchText = ""
             manager.filterType = nil
@@ -161,6 +196,58 @@ struct ContentView: View {
 
     private var libraryTab: some View {
         VStack(spacing: 0) {
+            SectionTabBar(selection: $librarySection)
+
+            switch librarySection {
+            case .plugins:
+                myPlugins
+            case .presets:
+                PresetsView()
+            case .projects:
+                LiveProjectsView()
+            case .samples:
+                SamplesView()
+            }
+        }
+    }
+
+    private var syncTab: some View {
+        VStack(spacing: 0) {
+            SectionTabBar(selection: $syncSection)
+
+            switch syncSection {
+            case .plugins:
+                if presetManager.currentUser != nil {
+                    ComputersView()
+                } else {
+                    signInPrompt("Sign in to see the plugins on each of your Macs, and which ones your projects are missing.")
+                }
+            case .presets:
+                PresetSyncView()
+            case .settings:
+                SettingsSyncView()
+            }
+        }
+    }
+
+    private func signInPrompt(_ message: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "person.circle")
+                .font(.system(size: 40))
+                .foregroundStyle(.secondary)
+            Text(message)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+            Button("Sign In") { showAccountSheet = true }
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var myPlugins: some View {
+        VStack(spacing: 0) {
             TabActionBar(title: "My Plugins") {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
@@ -181,7 +268,8 @@ struct ContentView: View {
 
                 if presetManager.currentUser != nil {
                     Button {
-                        showComputersSheet = true
+                        activeTab = .sync
+                        syncSection = .plugins
                     } label: {
                         Label("Computers", systemImage: "desktopcomputer")
                     }

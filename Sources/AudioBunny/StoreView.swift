@@ -1,11 +1,12 @@
 import SwiftUI
 
-enum DiscoverResource: String, CaseIterable, Identifiable {
+enum DiscoverResource: String, SectionTab {
     case plugins = "Plugins"
     case presets = "Presets"
     case samples = "Samples"
 
     var id: String { rawValue }
+    var title: String { rawValue }
 
     var icon: String {
         switch self {
@@ -21,31 +22,7 @@ struct DiscoverView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                ForEach(DiscoverResource.allCases) { item in
-                    Button {
-                        resource = item
-                    } label: {
-                        Label(item.rawValue, systemImage: item.icon)
-                            .font(.system(size: 12, weight: .medium))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .foregroundStyle(resource == item ? Color.accentColor : Color.secondary)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7)
-                                    .fill(resource == item ? Color.accentColor.opacity(0.15) : Color.clear)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(resource == item ? .isSelected : [])
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .background(.bar)
-
-            Divider()
+            SectionTabBar(selection: $resource)
 
             switch resource {
             case .plugins:
@@ -59,7 +36,7 @@ struct DiscoverView: View {
                         .foregroundStyle(.secondary)
                     Text("Discover Samples")
                         .font(.title2).fontWeight(.semibold)
-                    Text("Sample discovery is coming soon. Explore your local collection in My Samples.")
+                    Text("Sample discovery is coming soon. Explore your local collection in Library → Samples.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 420)

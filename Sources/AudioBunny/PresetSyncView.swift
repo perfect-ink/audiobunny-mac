@@ -2,10 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 import AppKit
 
-// MARK: - Preset Sync Sheet
+// MARK: - Sync → Presets
 
-struct PresetSyncSheet: View {
-    @Binding var isPresented: Bool
+struct PresetSyncView: View {
     @EnvironmentObject var presetSyncManager: PresetSyncManager
     @EnvironmentObject var pluginManager: PluginManager
     @State private var targets: [SyncTarget] = []
@@ -36,11 +35,6 @@ struct PresetSyncSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { isPresented = false } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3).foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
             }
             .padding(20)
 
@@ -100,7 +94,6 @@ struct PresetSyncSheet: View {
                 .listStyle(.inset)
             }
         }
-        .frame(width: 560, height: 520)
         .task { await reloadTargets() }
         .fileImporter(isPresented: $showFolderPicker, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {

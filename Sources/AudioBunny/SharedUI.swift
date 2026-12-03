@@ -97,3 +97,50 @@ struct AccordionHeader: View {
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
     }
 }
+
+// MARK: - Section tabs (the second row under Discover, Library and Sync)
+
+/// One choice in a `SectionTabBar`.
+protocol SectionTab: CaseIterable, Identifiable, Hashable where AllCases: RandomAccessCollection {
+    var title: String { get }
+    var icon: String { get }
+}
+
+/// The row of section buttons under a top-level tab (Discover → Plugins,
+/// Library → Presets, Sync → Settings…), so every tab switches sections the
+/// same way.
+struct SectionTabBar<Tab: SectionTab>: View {
+    @Binding var selection: Tab
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                ForEach(Tab.allCases) { item in
+                    Button {
+                        selection = item
+                    } label: {
+                        Label(item.title, systemImage: item.icon)
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(selection == item ? Color.accentColor : Color.secondary)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7)
+                                    .fill(selection == item ? Color.accentColor.opacity(0.15) : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .accessibilityAddTraits(selection == item ? .isSelected : [])
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(.bar)
+
+            Divider()
+        }
+    }
+}

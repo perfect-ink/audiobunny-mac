@@ -9,7 +9,6 @@ struct PresetsView: View {
     @EnvironmentObject var presetManager: PresetManager
     @State private var selectedPreset: APIPreset? = nil
     @State private var showUploadSheet = false
-    @State private var showSyncSheet = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,14 +24,6 @@ struct PresetsView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
                 .frame(width: 220)
 
-                if !isDiscover {
-                    Button {
-                        showSyncSheet = true
-                    } label: {
-                        Label("Sync Presets", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .help("Link plugin preset folders to a shared folder across your Macs")
-                }
 
                 if presetManager.currentUser != nil {
                     Button {
@@ -69,9 +60,6 @@ struct PresetsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-        }
-        .sheet(isPresented: $showSyncSheet) {
-            PresetSyncSheet(isPresented: $showSyncSheet)
         }
         .sheet(isPresented: $showUploadSheet) {
             UploadPresetSheet(isPresented: $showUploadSheet)
