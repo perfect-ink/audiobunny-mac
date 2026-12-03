@@ -49,6 +49,10 @@ struct ContentView: View {
         VStack(spacing: 0) {
             MainTabBar(activeTab: $activeTab)
 
+            // Linked plug-in folders break installers (Native Access and
+            // others); offer to put real folders back.
+            InstallerFolderLinksBanner()
+
             if !hasSeenDropHint {
                 DropInstallHint { hasSeenDropHint = true }
                 Divider()
