@@ -295,6 +295,7 @@ struct TabActionBar<Content: View>: View {
 struct SidebarView: View {
     @EnvironmentObject var manager: PluginManager
     @Binding var selectedPlugin: AudioPlugin?
+    @AppStorage(PluginGroupPreference.byManufacturerKey) private var groupByManufacturer = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -380,29 +381,14 @@ struct SidebarView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List(selection: $selectedPlugin) {
-                        if !instrumentGroups.isEmpty {
-                            Section("Instruments (\(instrumentGroups.count))") {
-                                ForEach(instrumentGroups, id: \.self) { group in
-                                    MergedPluginRowView(group: group)
-                                        .tag(group[0])
-                                }
+                        if groupByManufacturer {
+                            ForEach(manufacturerSections(groupedFilteredPlugins, allPlugins: manager.plugins), id: \.manufacturer) { section in
+                                pluginSection(section.manufacturer, section.groups)
                             }
-                        }
-                        if !effectGroups.isEmpty {
-                            Section("Effects (\(effectGroups.count))") {
-                                ForEach(effectGroups, id: \.self) { group in
-                                    MergedPluginRowView(group: group)
-                                        .tag(group[0])
-                                }
-                            }
-                        }
-                        if !uncategorizedGroups.isEmpty {
-                            Section("Uncategorized (\(uncategorizedGroups.count))") {
-                                ForEach(uncategorizedGroups, id: \.self) { group in
-                                    MergedPluginRowView(group: group)
-                                        .tag(group[0])
-                                }
-                            }
+                        } else {
+                            pluginSection("Instruments", instrumentGroups)
+                            pluginSection("Effects", effectGroups)
+                            pluginSection("Uncategorized", uncategorizedGroups)
                         }
                     }
                     .listStyle(.sidebar)
@@ -420,20 +406,21 @@ struct SidebarView: View {
         }
     }
 
-    // Plugins are already sorted by name, so identically-named plugins
-    // (e.g. the same instrument installed as both AU and VST3) are adjacent —
-    // just chunk them into runs of matching name.
-    private var groupedFilteredPlugins: [[AudioPlugin]] {
-        var groups: [[AudioPlugin]] = []
-        for plugin in manager.filteredPlugins {
-            if let lastIndex = groups.indices.last,
-               groups[lastIndex][0].name.caseInsensitiveCompare(plugin.name) == .orderedSame {
-                groups[lastIndex].append(plugin)
-            } else {
-                groups.append([plugin])
+    @ViewBuilder
+    private func pluginSection(_ title: String, _ groups: [[AudioPlugin]]) -> some View {
+        if !groups.isEmpty {
+            Section("\(title) (\(groups.count))") {
+                ForEach(groups, id: \.self) { group in
+                    MergedPluginRowView(group: group)
+                        .tag(group[0])
+                }
             }
         }
-        return groups
+    }
+
+    // filteredPlugins keeps the library's name order, which mergedByName needs.
+    private var groupedFilteredPlugins: [[AudioPlugin]] {
+        mergedByName(manager.filteredPlugins)
     }
 
     private var instrumentGroups: [[AudioPlugin]] {
@@ -483,6 +470,7 @@ struct StatsBar: View {
 
 struct FilterBar: View {
     @EnvironmentObject var manager: PluginManager
+    @AppStorage(PluginGroupPreference.byManufacturerKey) private var groupByManufacturer = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -511,6 +499,17 @@ struct FilterBar: View {
                         manager.filterStatus = filter
                     }
                 }
+            }
+
+            HStack(spacing: 6) {
+                Text("Group:")
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                filterChip("Manufacturer", selected: groupByManufacturer) {
+                    groupByManufacturer.toggle()
+                }
+                .help(groupByManufacturer ? "Group by instrument or effect instead" : "Group plugins by manufacturer")
+                .accessibilityAddTraits(groupByManufacturer ? .isSelected : [])
             }
         }
         .font(.caption)

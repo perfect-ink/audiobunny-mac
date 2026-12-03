@@ -6,6 +6,7 @@ A macOS app for managing Audio Units and VST plugins.
 
 - **Discover** all Audio Units (via `AVAudioUnitComponentManager`), VST2, and VST3 plugins installed on the system
 - **Filter** by plugin type and status; search by name/manufacturer
+- **Group** the list by manufacturer (on by default) or by instrument/effect
 - **Test** plugins one-by-one or all at once:
   - Audio Units: instantiated via `AVAudioUnit.instantiate`
   - VST2/VST3: bundle loaded and entry-point symbol verified (`VSTPluginMain` / `GetPluginFactory`)
