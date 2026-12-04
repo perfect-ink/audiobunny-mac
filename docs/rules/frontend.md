@@ -1,4 +1,4 @@
-<!-- agent-rules:synced from agent-rules@1.4.0 (6f6a626) sha256:b86bd6ed864d. Edit agent-rules/docs/rules/frontend.md, then run `make rules`; local edits here are not kept. -->
+<!-- agent-rules:synced from agent-rules@2.0.0+10 (78cb7cf) sha256:567ad388e74e. Edit agent-rules/docs/rules/frontend.md, then run `make rules`; local edits here are not kept. -->
 # Frontend Requirements
 
 Ignore this document if this is not a frontend application.
@@ -35,6 +35,9 @@ Any failed API call shows an error to the user: the API client throws an error w
 API calls are organized by the API they integrate with. There is a base client, and each resource has its own module (one per resource, matching the data files). Views call these modules, never `fetch` directly. If a second API is integrated, each API gets its own folder.
 
 ### Structure
+
+#### Component Library
+For a React frontend, [kriogenx0/volta](https://github.com/kriogenx0/volta) is the suggested UI library: React components in JSX with their own SCSS (buttons, form fields, modals, dropdowns, date pickers, loaders, navigation and more). Check it for a component before building one from scratch, and treat it as the Library layer in Styles above. A component that is missing or needs a change usually belongs in volta rather than in the app.
 
 #### UI Components
 Common recurring pieces (buttons, inputs, text fields, selects, dropdowns, checkboxes, radios, form elements, modals, panes, cards, and so on) live in their own files in a shared UI components folder. Before adding markup for one of these, use or extend the existing component.
