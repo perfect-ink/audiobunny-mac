@@ -54,12 +54,13 @@ enum LibrarySection: String, SectionTab {
 
 /// Sync: keeping every Mac the same.
 enum SyncSection: String, SectionTab {
-    case plugins, presets, settings
+    case overview, plugins, presets, settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .overview: return "Overview"
         case .plugins: return "Plugins"
         case .presets: return "Presets"
         case .settings: return "Settings"
@@ -68,6 +69,7 @@ enum SyncSection: String, SectionTab {
 
     var icon: String {
         switch self {
+        case .overview: return "checklist"
         case .plugins: return "desktopcomputer"
         case .presets: return "music.note.list"
         case .settings: return "gearshape.2"
@@ -86,7 +88,7 @@ struct ContentView: View {
     @State private var showAccountSheet = false
     @AppStorage("audiobunny.activeTab") private var activeTab: AppTab = .discover
     @AppStorage("audiobunny.librarySection") private var librarySection: LibrarySection = .plugins
-    @AppStorage("audiobunny.syncSection") private var syncSection: SyncSection = .settings
+    @AppStorage("audiobunny.syncSection") private var syncSection: SyncSection = .overview
 
     var body: some View {
         VStack(spacing: 0) {
@@ -216,6 +218,8 @@ struct ContentView: View {
             SectionTabBar(selection: $syncSection)
 
             switch syncSection {
+            case .overview:
+                SyncOverviewView(section: $syncSection)
             case .plugins:
                 if presetManager.currentUser != nil {
                     ComputersView()

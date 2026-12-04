@@ -263,6 +263,11 @@ enum APIClient {
 
     // MARK: - Generics
 
+    /// `get` for extensions of APIClient in other files.
+    static func getJSON<T: Decodable>(_ path: String, params: [String: String] = [:]) async throws -> T {
+        try await get(path, params: params)
+    }
+
     private static func get<T: Decodable>(_ path: String, params: [String: String] = [:]) async throws -> T {
         var req = try makeRequest(path, params: params)
         req.httpMethod = "GET"

@@ -3,15 +3,25 @@ import SwiftUI
 enum DiscoverResource: String, SectionTab {
     case plugins = "Plugins"
     case presets = "Presets"
+    case uploaded = "Uploaded"
     case samples = "Samples"
 
     var id: String { rawValue }
-    var title: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .plugins: return "Plugins"
+        case .presets: return "Preset Packs"
+        case .uploaded: return "Uploaded Presets"
+        case .samples: return "Samples"
+        }
+    }
 
     var icon: String {
         switch self {
         case .plugins: return "waveform"
-        case .presets: return "music.note.list"
+        case .presets: return "shippingbox"
+        case .uploaded: return "music.note.list"
         case .samples: return "play.circle"
         }
     }
@@ -28,6 +38,8 @@ struct DiscoverView: View {
             case .plugins:
                 StoreView()
             case .presets:
+                PresetPacksView()
+            case .uploaded:
                 PresetsView()
             case .samples:
                 VStack(spacing: 12) {
