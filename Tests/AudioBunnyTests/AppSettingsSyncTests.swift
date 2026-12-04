@@ -853,4 +853,25 @@ final class AppSettingsSyncManagerTests: XCTestCase {
         // An account that has never seen Settings Sync gets this Mac's choices.
         XCTAssertTrue(manager.apply(SettingsSyncPrefs()).needsPush)
     }
+
+    // MARK: Settings Sync sidebar
+
+    func testSyncProgressCountsSyncedFolders() {
+        XCTAssertEqual(settingsSyncProgress([]), .unsynced)
+        XCTAssertEqual(settingsSyncProgress([.notSynced(inDestination: false)]), .unsynced)
+        XCTAssertEqual(settingsSyncProgress([.synced, .notSynced(inDestination: true)]), .partial)
+        XCTAssertEqual(settingsSyncProgress([.synced, .synced]), .synced)
+    }
+
+    func testDestinationNameIsTheCloudDriveItIsIn() {
+        let iCloud = URL(fileURLWithPath: "/Users/a/Library/Mobile Documents/com~apple~CloudDocs")
+        let roots: [CloudSyncProvider: URL] = [.iCloudDrive: iCloud]
+        XCTAssertEqual(settingsDestinationName(iCloud.appendingPathComponent("AudioBunny/Settings"), providerRoots: roots),
+                       "iCloud Drive")
+        XCTAssertEqual(settingsDestinationName(URL(fileURLWithPath: "/Volumes/Backup/Audio Settings"), providerRoots: roots),
+                       "Audio Settings")
+        // A folder whose name only starts like the provider's isn't in it.
+        XCTAssertEqual(settingsDestinationName(URL(fileURLWithPath: iCloud.path + "2/Settings"), providerRoots: roots),
+                       "Settings")
+    }
 }

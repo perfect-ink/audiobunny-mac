@@ -9,11 +9,16 @@ import AppKit
 /// expects it. Folders plug-in installers write into (plug-ins, presets,
 /// plugin makers' folders) aren't linked: they stay real and are copied both
 /// ways with the destination (see `FolderMirror`).
+///
+/// Laid out like a settings-sync utility: apps and plugin makers on the left,
+/// the selected one's settings folders on the right, and the destination
+/// tucked into a menu at the top, so only one app's folders are on screen at
+/// a time.
 struct SettingsSyncView: View {
     @EnvironmentObject var syncManager: AppSettingsSyncManager
     @EnvironmentObject var pluginManager: PluginManager
     @State private var searchText = ""
-    @AppStorage("audiobunny.settingsSync.hideEmptyPlugins") private var hideEmptyPlugins = true
+    @State private var selection: SettingsSidebarEntry?
     @State private var showDestinationPicker = false
     @State private var showItemPicker = false
     /// The owner an item picked with `showItemPicker` gets added under.
@@ -52,69 +57,23 @@ struct SettingsSyncView: View {
     var body: some View {
         VStack(spacing: 0) {
             TabActionBar(title: "Settings Sync") {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search apps and plugins", text: $searchText)
-                        .textFieldStyle(.plain)
+                if syncManager.destination != nil {
+                    destinationMenu
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
-                .frame(width: 220)
-
-                Toggle("Hide plugins with no settings found", isOn: $hideEmptyPlugins)
-                    .toggleStyle(.checkbox)
-                    .font(.caption)
-
-                Button {
-                    addingFor = otherSettingsOwner
-                    showItemPicker = true
-                } label: {
-                    Label("Add Folder or File…", systemImage: "plus")
-                }
-                .disabled(!syncManager.destinationAvailable)
-                .help("Sync settings AudioBunny didn't find on its own")
             }
-
-            destinationBar
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
 
             if let error = syncManager.lastError {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                    Text(error).font(.caption).foregroundStyle(.red)
+                    Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                     Spacer()
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
+                Divider()
             }
 
-            Divider()
-
             content
-                .confirmationDialog(
-                    "Move and link \(pendingSyncAll?.count ?? 0) suggested settings?",
-                    isPresented: Binding(get: { pendingSyncAll != nil }, set: { if !$0 { pendingSyncAll = nil } }),
-                    titleVisibility: .visible
-                ) {
-                    if let suggestions = pendingSyncAll {
-                        Button("Move and Link All") {
-                            pendingSyncAll = nil
-                            syncingAll = true
-                            Task {
-                                await syncManager.enableSync(for: suggestions)
-                                syncingAll = false
-                            }
-                        }
-                        Button("Cancel", role: .cancel) { pendingSyncAll = nil }
-                    }
-                } message: {
-                    if let suggestions = pendingSyncAll {
-                        Text(syncAllMessage(suggestions))
-                    }
-                }
         }
         // Re-runs when the destination changes (so items another Mac already
         // moved there show up) and when a plugin scan finishes.
@@ -150,55 +109,100 @@ struct SettingsSyncView: View {
                 Text(confirmationMessage(action))
             }
         }
+        .confirmationDialog(
+            "Move and link \(pendingSyncAll?.count ?? 0) suggested settings?",
+            isPresented: Binding(get: { pendingSyncAll != nil }, set: { if !$0 { pendingSyncAll = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let suggestions = pendingSyncAll {
+                Button("Move and Link All") {
+                    pendingSyncAll = nil
+                    syncingAll = true
+                    Task {
+                        await syncManager.enableSync(for: suggestions)
+                        syncingAll = false
+                    }
+                }
+                Button("Cancel", role: .cancel) { pendingSyncAll = nil }
+            }
+        } message: {
+            if let suggestions = pendingSyncAll {
+                Text(syncAllMessage(suggestions))
+            }
+        }
     }
 
     // MARK: Destination
 
-    @ViewBuilder
-    private var destinationBar: some View {
+    /// Where settings are kept, as one menu: the cloud drives, any folder,
+    /// and Reveal in Finder. Locked once anything is synced.
+    private var destinationMenu: some View {
         let locked = !syncManager.hasDiscovered || syncManager.hasSyncedItems
-        HStack(spacing: 10) {
-            Image(systemName: "folder.fill.badge.gearshape").foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Destination").font(.caption).foregroundStyle(.secondary)
-                if let destination = syncManager.destination {
-                    Text(destination.path)
-                        .font(.callout).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(syncManager.destinationAvailable ? Color.primary : Color.orange)
-                        .help(syncManager.destinationAvailable ? "" : "This folder isn't there right now.")
-                } else {
-                    Text("Choose where the original settings get moved to.")
-                        .font(.callout).foregroundStyle(.secondary)
+        return Menu {
+            if let destination = syncManager.destination {
+                Text(destination.path)
+                if syncManager.destinationAvailable {
+                    Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([destination]) }
                 }
+                Divider()
             }
-            Spacer()
+            if locked && syncManager.hasSyncedItems {
+                Text("Stop syncing everything to change where settings are kept.")
+            }
             ForEach(CloudSyncProvider.allCases) { provider in
-                Button(provider.displayName) { syncManager.useProvider(provider) }
-                    .buttonStyle(.bordered)
+                Button("Use \(provider.displayName)") { syncManager.useProvider(provider) }
                     .disabled(locked || !syncManager.isAvailable(provider))
-                    .help(syncManager.isAvailable(provider)
-                          ? "Use an “AudioBunny/Settings” folder in \(provider.displayName)"
-                          : "\(provider.displayName) isn't set up on this Mac")
             }
             Button("Choose Folder…") { showDestinationPicker = true }
-                .buttonStyle(.bordered)
                 .disabled(locked)
-            if let destination = syncManager.destination, syncManager.destinationAvailable {
-                Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([destination]) }
+        } label: {
+            Label {
+                Text(syncManager.destinationName ?? "")
+            } icon: {
+                Image(systemName: syncManager.destinationAvailable ? "icloud" : "exclamationmark.icloud")
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .foregroundStyle(syncManager.destinationAvailable ? Color.primary : Color.orange)
+        .help("Where synced settings are kept")
+    }
+
+    /// First run: pick where settings go before anything else is shown.
+    private var chooseDestination: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "icloud")
+                .font(.system(size: 36, weight: .thin))
+                .foregroundStyle(.secondary)
+            Text("Where should your settings be kept?")
+                .font(.title3)
+            Text("AudioBunny keeps them in an “AudioBunny/Settings” folder there, so every Mac you sign in to shares them.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 380)
+            HStack(spacing: 10) {
+                ForEach(CloudSyncProvider.allCases) { provider in
+                    Button(provider.displayName) { syncManager.useProvider(provider) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!syncManager.isAvailable(provider))
+                        .help(syncManager.isAvailable(provider) ? "" : "\(provider.displayName) isn't set up on this Mac")
+                }
+                Button("Choose Folder…") { showDestinationPicker = true }
                     .buttonStyle(.bordered)
             }
         }
-        .help(syncManager.hasSyncedItems ? "Unlink everything first to change the destination." : "")
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: List
+    // MARK: Layout
 
     @ViewBuilder
     private var content: some View {
         if syncManager.destination == nil {
-            placeholder("folder.badge.gearshape", "Pick iCloud Drive, Dropbox, or any folder above to get started.")
+            chooseDestination
         } else if !syncManager.destinationAvailable {
-            placeholder("externaldrive.badge.questionmark", "The destination folder isn't there. Reconnect it or choose another.")
+            placeholder("externaldrive.badge.questionmark", "The folder your settings are kept in isn't there. Reconnect it or choose another from the menu above.")
         } else if !syncManager.hasDiscovered {
             VStack(spacing: 8) {
                 ProgressView()
@@ -206,48 +210,257 @@ struct SettingsSyncView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List {
-                if searchText.isEmpty {
-                    suggestedSection
+            // Plain HStack, like My Plugins, so macOS doesn't add a
+            // sidebar-collapse button to the title bar.
+            HStack(spacing: 0) {
+                sidebar
+                    .frame(width: 230)
+                Divider()
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .onAppear(perform: ensureSelection)
+            .onChange(of: sidebarEntries) { _ in ensureSelection() }
+        }
+    }
+
+    // MARK: Sidebar
+
+    private var appNames: [String] {
+        Array(Set(syncManager.items.filter { $0.source == .audioApp }.map(\.owner)))
+            .filter(matchesSearch)
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private var addedItems: [AppSettingsItem] {
+        syncManager.items.filter { $0.owner == otherSettingsOwner && matchesSearch($0.relativePath) }
+    }
+
+    /// Every row in the sidebar, in order: what `selection` may point at.
+    private var sidebarEntries: [SettingsSidebarEntry] {
+        var entries: [SettingsSidebarEntry] = []
+        if searchText.isEmpty && !syncManager.suggestions.isEmpty { entries.append(.suggested) }
+        entries += appNames.map(SettingsSidebarEntry.app)
+        entries += visiblePluginBrands.map { .maker($0.group.brand) }
+        if !addedItems.isEmpty { entries.append(.added) }
+        return entries
+    }
+
+    private func ensureSelection() {
+        let entries = sidebarEntries
+        if let selection, entries.contains(selection) { return }
+        selection = entries.first
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            // Add and search sit above the list they change, as in Takeover.
+            HStack(spacing: 8) {
+                Button {
+                    addingFor = otherSettingsOwner
+                    showItemPicker = true
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("Sync a folder or file AudioBunny didn't find on its own")
+
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Search", text: $searchText)
+                        .textFieldStyle(.plain)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            Divider()
+
+            List(selection: $selection) {
+                if searchText.isEmpty && !syncManager.suggestions.isEmpty {
+                    sidebarRow(.suggested, title: "Suggested", icon: .symbol("sparkles"),
+                               trailing: "\(syncManager.suggestions.count)")
                 }
 
-                let apps = syncManager.items.filter { $0.source == .audioApp && matchesSearch($0.owner) }
+                let apps = appNames
                 if !apps.isEmpty {
-                    Section {
-                        ForEach(apps) { item in
-                            SettingsSyncRow(item: item, title: item.owner, pendingAction: $pendingAction,
-                                            icon: .bundle(syncManager.appBundleURLs[item.owner], fallback: "app.dashed"))
+                    Section("Apps") {
+                        ForEach(apps, id: \.self) { name in
+                            sidebarRow(.app(name), title: name,
+                                       icon: .bundle(syncManager.appBundleURLs[name], fallback: "app.dashed"),
+                                       progress: progress(of: items(for: .app(name))))
                         }
-                    } header: {
-                        Text("Apps").font(.headline)
                     }
                 }
 
                 let brands = visiblePluginBrands
                 if !brands.isEmpty {
-                    Section {
-                        EmptyView()
-                    } header: {
-                        Text("Plugins").font(.headline)
-                    }
-                }
-                ForEach(brands, id: \.group.brand) { brand in
-                    pluginBrandSection(brand.group, rows: brand.rows, withoutSettings: brand.withoutSettings)
-                }
-
-                let other = syncManager.items.filter { $0.owner == otherSettingsOwner && matchesSearch($0.relativePath) }
-                if !other.isEmpty {
-                    Section("Added by You") {
-                        ForEach(other) { item in
-                            SettingsSyncRow(item: item, title: (item.relativePath as NSString).lastPathComponent,
-                                            pendingAction: $pendingAction,
-                                            icon: .bundle(syncManager.localURL(for: item), fallback: "folder"))
+                    Section("Plugins") {
+                        ForEach(brands, id: \.group.brand) { brand in
+                            sidebarRow(.maker(brand.group.brand), title: brand.group.brand,
+                                       icon: .bundle(brand.group.plugins.lazy.compactMap(iconURL(forOwner:)).first,
+                                                     fallback: "puzzlepiece.extension"),
+                                       progress: progress(of: brand.rows.map(\.item)))
                         }
                     }
                 }
+
+                if !addedItems.isEmpty {
+                    Section("Other") {
+                        sidebarRow(.added, title: "Added by You", icon: .symbol("folder"),
+                                   progress: progress(of: addedItems))
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+        }
+    }
+
+    private enum SidebarIcon {
+        case bundle(URL?, fallback: String)
+        case symbol(String)
+    }
+
+    private func sidebarRow(_ entry: SettingsSidebarEntry, title: String, icon: SidebarIcon,
+                            progress: SettingsSyncProgress? = nil, trailing: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            switch icon {
+            case .bundle(let url, let fallback):
+                BundleIconView(url: url, fallback: fallback, size: 18)
+            case .symbol(let name):
+                Image(systemName: name).frame(width: 18, height: 18).foregroundStyle(.secondary)
+            }
+            Text(title).lineLimit(1)
+            Spacer()
+            if let trailing {
+                Text(trailing).font(.caption).foregroundStyle(.secondary)
+            }
+            switch progress {
+            case nil:
+                EmptyView()
+            case .unsynced?:
+                Image(systemName: "circle.dashed").foregroundStyle(.secondary).help("Not synced")
+            case .partial?:
+                Image(systemName: "circle.lefthalf.filled").foregroundStyle(.green).help("Some settings synced")
+            case .synced?:
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("Synced")
+            }
+        }
+        .tag(entry)
+    }
+
+    private func progress(of items: [AppSettingsItem]) -> SettingsSyncProgress {
+        settingsSyncProgress(items.map(syncManager.status(for:)))
+    }
+
+    private func items(for entry: SettingsSidebarEntry) -> [AppSettingsItem] {
+        switch entry {
+        case .suggested: return syncManager.suggestions.map(\.item)
+        case .app(let name): return syncManager.items.filter { $0.source == .audioApp && $0.owner == name }
+        case .maker(let brand): return visiblePluginBrands.first { $0.group.brand == brand }?.rows.map(\.item) ?? []
+        case .added: return addedItems
+        }
+    }
+
+    // MARK: Detail
+
+    @ViewBuilder
+    private var detail: some View {
+        switch selection {
+        case .none:
+            placeholder("magnifyingglass", searchText.isEmpty ? "No app or plugin settings found." : "Nothing matches “\(searchText)”.")
+        case .suggested:
+            suggestedDetail
+        case .app(let name):
+            detailPage(title: name, subtitle: folderCount(items(for: .app(name)).count), icon: .bundle(syncManager.appBundleURLs[name], fallback: "app.dashed"),
+                       accessory: { EmptyView() }) {
+                ForEach(items(for: .app(name))) { item in
+                    SettingsSyncRow(item: item, title: item.detail, pendingAction: $pendingAction, showsDetail: false)
+                }
+            }
+        case .maker(let brand):
+            if let rows = visiblePluginBrands.first(where: { $0.group.brand == brand }) {
+                makerDetail(rows)
+            }
+        case .added:
+            detailPage(title: "Added by You", subtitle: "Folders and files you chose to sync", icon: .symbol("folder"),
+                       accessory: { EmptyView() }) {
+                ForEach(addedItems) { item in
+                    SettingsSyncRow(item: item, title: (item.relativePath as NSString).lastPathComponent,
+                                    pendingAction: $pendingAction,
+                                    icon: .bundle(syncManager.localURL(for: item), fallback: "folder"))
+                }
+            }
+        }
+    }
+
+    private func detailPage<Rows: View, Accessory: View>(
+        title: String, subtitle: String, icon: SidebarIcon,
+        @ViewBuilder accessory: () -> Accessory,
+        @ViewBuilder rows: () -> Rows
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                switch icon {
+                case .bundle(let url, let fallback):
+                    BundleIconView(url: url, fallback: fallback, size: 40)
+                case .symbol(let name):
+                    Image(systemName: name).font(.system(size: 26, weight: .light))
+                        .frame(width: 40, height: 40).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.title2.weight(.semibold)).lineLimit(1)
+                    Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                accessory()
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+
+            List {
+                rows()
             }
             .listStyle(.inset)
         }
+    }
+
+    private func folderCount(_ count: Int) -> String {
+        count == 1 ? "1 settings folder" : "\(count) settings folders"
+    }
+
+    private func makerDetail(_ brand: PluginBrandRows) -> some View {
+        let group = brand.group
+        let count = group.plugins.count == 1 ? "1 plugin" : "\(group.plugins.count) plugins"
+        return detailPage(
+            title: group.brand, subtitle: count,
+            icon: .bundle(group.plugins.lazy.compactMap(iconURL(forOwner:)).first, fallback: "puzzlepiece.extension"),
+            accessory: {
+                if group.brand != unknownPluginBrand {
+                    Button("Add Folder…") {
+                        addingFor = group.brand
+                        showItemPicker = true
+                    }
+                    .help("Sync another \(group.brand) folder")
+                }
+            },
+            rows: {
+                ForEach(brand.rows) { row in
+                    SettingsSyncRow(item: row.item,
+                                    title: row.owners.filter { $0 != group.brand }.joined(separator: ", ")
+                                        .nilIfEmpty ?? (row.item.relativePath as NSString).lastPathComponent,
+                                    pendingAction: $pendingAction)
+                }
+                if !brand.withoutSettings.isEmpty {
+                    Text("No settings folder found for \(brand.withoutSettings.joined(separator: ", "))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            })
     }
 
     // MARK: Plugins
@@ -267,8 +480,9 @@ struct SettingsSyncView: View {
         let withoutSettings: [String]
     }
 
-    /// Installed plugins by brand (A–Z) that match the search, with their
-    /// settings folders. A brand matching the search shows all its plugins.
+    /// Plugin makers (A–Z) with at least one settings folder, matching the
+    /// search. A maker matching the search shows all its plugins. Makers with
+    /// no settings folder found aren't listed: there's nothing to sync.
     private var visiblePluginBrands: [PluginBrandRows] {
         let items = syncManager.items.filter { $0.source != .audioApp && $0.owner != otherSettingsOwner }
         return groupPluginsByBrand(installedPlugins.map { (name: $0.name, manufacturer: $0.manufacturer) })
@@ -285,90 +499,45 @@ struct SettingsSyncView: View {
                         rows.append(PluginFolderRow(item: item, owners: [item.owner]))
                     }
                 }
+                guard !rows.isEmpty else { return nil }
                 let covered = Set(rows.flatMap(\.owners))
-                let withoutSettings = plugins.filter { !covered.contains($0) }
-                guard !rows.isEmpty || (!hideEmptyPlugins && !withoutSettings.isEmpty) else { return nil }
                 return PluginBrandRows(group: PluginBrandGroup(brand: group.brand, plugins: plugins),
-                                       rows: rows, withoutSettings: hideEmptyPlugins ? [] : withoutSettings)
+                                       rows: rows, withoutSettings: plugins.filter { !covered.contains($0) })
             }
-    }
-
-    private func pluginBrandSection(_ group: PluginBrandGroup, rows: [PluginFolderRow],
-                                    withoutSettings: [String]) -> some View {
-        Section {
-            ForEach(rows) { row in
-                SettingsSyncRow(item: row.item,
-                                title: row.owners.filter { $0 != group.brand }.joined(separator: ", ")
-                                    .nilIfEmpty ?? (row.item.relativePath as NSString).lastPathComponent,
-                                pendingAction: $pendingAction,
-                                icon: .bundle(row.owners.lazy.compactMap(iconURL(forOwner:)).first,
-                                              fallback: "puzzlepiece.extension"))
-            }
-            if !withoutSettings.isEmpty {
-                Text("No settings folder found for \(withoutSettings.joined(separator: ", "))")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        } header: {
-            HStack {
-                Text(group.brand)
-                Text(group.plugins.count == 1 ? "1 plugin" : "\(group.plugins.count) plugins")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if group.brand != unknownPluginBrand {
-                    Button("Add Folder…") {
-                        addingFor = group.brand
-                        showItemPicker = true
-                    }
-                    .buttonStyle(.link)
-                    .font(.caption)
-                }
-            }
-        }
     }
 
     // MARK: Suggestions
 
     /// Settings of apps and plugins installed on this Mac that aren't synced
-    /// yet, strongest first. They're also listed in their own sections below.
-    @ViewBuilder
-    private var suggestedSection: some View {
+    /// yet, strongest first. They're also listed under their own app or maker.
+    private var suggestedDetail: some View {
         let suggestions = syncManager.suggestions
         let dismissedCount = syncManager.dismissedSuggestionCount
-        if !suggestions.isEmpty || dismissedCount > 0 {
-            Section {
-                if suggestions.isEmpty {
-                    Text("Nothing else to suggest.").font(.caption).foregroundStyle(.secondary)
+        return detailPage(
+            title: "Suggested", subtitle: "Based on the apps and plugins on this Mac", icon: .symbol("sparkles"),
+            accessory: {
+                if syncingAll {
+                    ProgressView().controlSize(.small)
+                } else if suggestions.count > 1 {
+                    Button("Sync All") { pendingSyncAll = suggestions }
+                        .buttonStyle(.borderedProminent)
                 }
+            },
+            rows: {
                 ForEach(suggestions) { suggestion in
                     SettingsSyncRow(item: suggestion.item,
                                     title: suggestion.owners.joined(separator: ", "),
                                     pendingAction: $pendingAction,
                                     icon: .bundle(suggestion.owners.lazy.compactMap(iconURL(forOwner:)).first,
                                                   fallback: suggestion.item.source == .audioApp ? "app.dashed" : "puzzlepiece.extension"),
-                                    note: suggestion.reason.label,
                                     onDismiss: { syncManager.dismissSuggestion(suggestion) })
                 }
-            } header: {
-                HStack {
-                    Text("Suggested for This Mac")
-                    Text("Based on the apps and plugins installed here").foregroundStyle(.secondary)
-                    Spacer()
-                    if syncingAll {
-                        ProgressView().scaleEffect(0.5).frame(width: 14, height: 14)
-                    } else if suggestions.count > 1 {
-                        Button("Sync All (\(suggestions.count))") { pendingSyncAll = suggestions }
-                            .buttonStyle(.link)
-                            .font(.caption)
-                    }
-                }
-            } footer: {
                 if dismissedCount > 0 {
                     Button("Show \(dismissedCount) dismissed") { syncManager.restoreDismissedSuggestions() }
                         .buttonStyle(.link)
                         .font(.caption)
                 }
-            }
-        }
+            })
     }
 
     private func syncAllMessage(_ suggestions: [SettingsSuggestion]) -> String {
@@ -389,8 +558,9 @@ struct SettingsSyncView: View {
             Image(systemName: icon)
                 .font(.system(size: 32, weight: .thin))
                 .foregroundStyle(.secondary)
-            Text(text).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -428,6 +598,14 @@ struct SettingsSyncView: View {
     }
 }
 
+/// A row in the Settings Sync sidebar.
+enum SettingsSidebarEntry: Hashable {
+    case suggested
+    case app(String)
+    case maker(String)
+    case added
+}
+
 struct SettingsSyncAction {
     let item: AppSettingsItem
     let enabling: Bool
@@ -462,6 +640,8 @@ struct SettingsSyncRow: View {
     var note: String? = nil
     /// Set for suggestions: hides this one.
     var onDismiss: (() -> Void)? = nil
+    /// Off when the title already is the detail (an app's own page).
+    var showsDetail = true
 
     var body: some View {
         let status = syncManager.status(for: item)
@@ -475,7 +655,9 @@ struct SettingsSyncRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(title).lineLimit(1)
-                    Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if showsDetail {
+                        Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                     if let note {
                         Text(note)
                             .font(.caption2)

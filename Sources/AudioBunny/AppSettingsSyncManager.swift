@@ -982,6 +982,34 @@ struct SettingsSyncPrefs: Codable, Equatable {
 // MARK: - Manager
 
 @MainActor
+// MARK: - Settings Sync sidebar
+
+/// How much of one app's or plugin maker's settings is synced, for the
+/// marker next to its name in the Settings Sync sidebar.
+enum SettingsSyncProgress: Equatable {
+    case unsynced
+    case partial
+    case synced
+}
+
+func settingsSyncProgress(_ statuses: [AppSettingsSyncStatus]) -> SettingsSyncProgress {
+    let synced = statuses.filter { $0 == .synced }.count
+    if synced == 0 { return .unsynced }
+    return synced == statuses.count ? .synced : .partial
+}
+
+/// The short name the Settings Sync header gives the destination: the cloud
+/// drive it's in ("iCloud Drive"), or the folder's own name when it's
+/// somewhere else.
+func settingsDestinationName(_ destination: URL, providerRoots: [CloudSyncProvider: URL]) -> String {
+    let path = destination.standardizedFileURL.path
+    for provider in CloudSyncProvider.allCases {
+        guard let root = providerRoots[provider]?.standardizedFileURL.path else { continue }
+        if path == root || path.hasPrefix(root + "/") { return provider.displayName }
+    }
+    return destination.lastPathComponent
+}
+
 final class AppSettingsSyncManager: ObservableObject {
     /// The folder settings get moved into — usually inside iCloud Drive or Dropbox.
     @Published private(set) var destination: URL?
@@ -1087,6 +1115,14 @@ final class AppSettingsSyncManager: ObservableObject {
 
     func isAvailable(_ provider: CloudSyncProvider) -> Bool {
         provider.rootFolder(home: home) != nil
+    }
+
+    /// "iCloud Drive", "Dropbox", or the destination folder's name.
+    var destinationName: String? {
+        guard let destination else { return nil }
+        var roots: [CloudSyncProvider: URL] = [:]
+        for provider in CloudSyncProvider.allCases { roots[provider] = provider.rootFolder(home: home) }
+        return settingsDestinationName(destination, providerRoots: roots)
     }
 
     /// Points the destination at an "AudioBunny/Settings" folder in iCloud
