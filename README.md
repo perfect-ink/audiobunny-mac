@@ -37,9 +37,12 @@ Then build with ⌘B and run with ⌘R.
 ### Command line
 
 ```bash
-swift build -c release
-.build/release/AudioBunny
+make dev       # debug build in build/debug/AudioBunny.app, then open it
+make install   # release build, copied to /Applications
+make help      # every target
 ```
+
+Builds go in `build/` (via `swift build --scratch-path build`), not SwiftPM's default `.build/`.
 
 ## Requirements
 
@@ -55,7 +58,7 @@ swift build -c release
 ## Releasing
 
 1. Bump `CFBundleShortVersionString` (and `CFBundleVersion`) in `Info.plist`, commit and push.
-2. Run `make publish`. It builds the release bundle, signs it, zips it to `.build/release/AudioBunny.zip`, and creates GitHub release `v<version>` with that zip attached.
-3. audio-bunny.com links to `https://github.com/perfct-ink/audiobunny-mac/releases/latest/download/AudioBunny.zip`, so the site picks up the new build with no change.
+2. Run `make publish`. It builds the release bundle, signs it, zips it to `build/release/AudioBunny.zip`, and creates GitHub release `v<version>` with that zip attached.
+3. audio-bunny.com links to `https://github.com/perfect-ink/audiobunny-mac/releases/latest/download/AudioBunny.zip`, so the site picks up the new build with no change.
 
 Builds are ad-hoc signed and not notarized (there's no Developer ID certificate yet), so Gatekeeper blocks the first launch: right-click the app and choose Open, or allow it in System Settings → Privacy & Security. Once a Developer ID certificate exists, pass `SIGN_IDENTITY="Developer ID Application: …"` and add notarization. The build is Apple silicon only.

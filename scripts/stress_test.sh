@@ -10,13 +10,13 @@ set +m  # suppress job-control "Killed" notifications when we pkill background t
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MACOS_DIR="$(dirname "$SCRIPT_DIR")"
-BINARY="$MACOS_DIR/.build/debug/AudioBunny"
+BINARY="$MACOS_DIR/build/debug/AudioBunny"
 TRIALS="${1:-8}"
 CRASH_DIR="$HOME/Library/Logs/DiagnosticReports"
 
 if [ ! -x "$BINARY" ]; then
     echo "▸ Building debug binary…"
-    (cd "$MACOS_DIR" && swift build -c debug)
+    (cd "$MACOS_DIR" && swift build --scratch-path build -c debug)
 fi
 
 before=0

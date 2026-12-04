@@ -15,7 +15,9 @@ fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
 
-# Swift Package Manager
+# Swift Package Manager (builds go in build/; .build/ is SwiftPM's default
+# for tools that don't pass --scratch-path, such as editor extensions)
+build/
 .build/
 *.app/
 
