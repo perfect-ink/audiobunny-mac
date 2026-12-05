@@ -44,6 +44,10 @@ make help      # every target
 
 Builds go in `build/` (via `swift build --scratch-path build`), not SwiftPM's default `.build/`.
 
+### Testing
+
+`make test` builds the app and runs the unit tests. The pre-commit hook (enabled by `make setup`) runs it locally, and GitHub Actions runs it on an Apple silicon macOS runner for every push to `main` (`.github/workflows/test.yml`; results on the repo's Actions tab). It can also be started by hand from the Actions tab (Run workflow).
+
 ## Requirements
 
 - macOS 13+
