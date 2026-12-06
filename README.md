@@ -46,7 +46,7 @@ Builds go in `build/` (via `swift build --scratch-path build`), not SwiftPM's de
 
 ### Testing
 
-`make test` builds the app and runs the unit tests. The pre-commit hook (enabled by `make setup`) runs it locally, and GitHub Actions runs it on an Apple silicon macOS runner for every push to `main` (`.github/workflows/test.yml`; results on the repo's Actions tab). It can also be started by hand from the Actions tab (Run workflow).
+`make test` builds the app and runs the unit tests. The pre-commit hook (enabled by `make setup`) runs it locally, and GitHub Actions runs it on an Apple silicon macOS runner when a GitHub release is published (`.github/workflows/release.yml`), before building, signing and attaching `AudioBunny-<version>.dmg` to that release. Pushes to `main` run nothing in CI.
 
 ## Requirements
 
@@ -63,6 +63,7 @@ Builds go in `build/` (via `swift build --scratch-path build`), not SwiftPM's de
 
 1. Bump `CFBundleShortVersionString` (and `CFBundleVersion`) in `Info.plist`, commit and push.
 2. Run `make publish`. It builds the release bundle, signs it, zips it to `build/release/AudioBunny.zip`, and creates GitHub release `v<version>` with that zip attached.
-3. audio-bunny.com links to `https://github.com/perfect-ink/audiobunny-mac/releases/latest/download/AudioBunny.zip`, so the site picks up the new build with no change.
+3. Publishing the release starts `.github/workflows/release.yml`, which runs the tests, builds and signs the app (Developer ID and notarization when the release secrets are set), and attaches `AudioBunny-<version>.dmg` plus a signed `AudioBunny.zip` that replaces the one from step 2.
+4. audio-bunny.com links to `https://github.com/perfect-ink/audiobunny-mac/releases/latest/download/AudioBunny.zip`, so the site picks up the new build with no change.
 
 Builds are ad-hoc signed and not notarized (there's no Developer ID certificate yet), so Gatekeeper blocks the first launch: right-click the app and choose Open, or allow it in System Settings → Privacy & Security. Once a Developer ID certificate exists, pass `SIGN_IDENTITY="Developer ID Application: …"` and add notarization. The build is Apple silicon only.
