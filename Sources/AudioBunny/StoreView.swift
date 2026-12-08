@@ -42,19 +42,7 @@ struct DiscoverView: View {
             case .uploaded:
                 PresetsView()
             case .samples:
-                VStack(spacing: 12) {
-                    Image(systemName: "play.circle")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.secondary)
-                    Text("Discover Samples")
-                        .font(.title2).fontWeight(.semibold)
-                    Text("Sample discovery is coming soon. Explore your local collection in Library → Samples.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 420)
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                SamplePacksView()
             }
         }
     }

@@ -6,7 +6,7 @@ The Mac app's window is organized into three top-level tabs, each with its own r
 
 | Tab | Sections | What's there |
 |---|---|---|
-| **Discover** | Plugins, Preset Packs, Uploaded Presets, Samples | The plugin catalog with one-click install, preset packs (the web's list) with packs for your plugins first, uploaded presets, and samples (coming soon) |
+| **Discover** | Plugins, Preset Packs, Uploaded Presets, Samples | The plugin catalog with one-click install, preset packs (the web's list) with packs for your plugins first, uploaded presets, and free sample packs (the web's list, filtered by sound type and genre, see [sample_packs.md](sample_packs.md)) |
 | **Library** | Plugins, Presets, Projects, Samples | What's on this Mac: My Plugins, the presets on disk grouped by plugin, My Projects, My Samples |
 | **Sync** | Overview, Plugins, Presets, Settings | Plugins missing on this Mac with Install, and whether presets and settings are synced; plugins on each of your Macs (signed in); preset folder sync; Settings Sync |
 
